@@ -22,6 +22,18 @@ public class AuthenticatedUser implements UserDetails {
         this.role = role;
     }
 
+    public boolean isAdmin() {
+        return role == UserRole.ADMIN;
+    }
+
+    /**
+     * True when this user is the owner of a resource or an ADMIN.
+     * Used by services to prevent IDOR (reading/modifying other users' data).
+     */
+    public boolean canAccess(String ownerUserId) {
+        return isAdmin() || (userId != null && userId.equals(ownerUserId));
+    }
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
         return List.of(new SimpleGrantedAuthority("ROLE_" + role.name()));

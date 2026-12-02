@@ -31,7 +31,20 @@ public enum ErrorCode {
 
     // Payment
     PAYMENT_FAILED("PAYMENT_400", HttpStatus.BAD_REQUEST, "Payment processing failed"),
-    UNSUPPORTED_PAYMENT_METHOD("PAYMENT_400", HttpStatus.BAD_REQUEST, "Unsupported payment method");
+    UNSUPPORTED_PAYMENT_METHOD("PAYMENT_400", HttpStatus.BAD_REQUEST, "Unsupported payment method"),
+    PAYMENT_NOT_FOUND("PAYMENT_404", HttpStatus.NOT_FOUND, "Payment not found"),
+    INVALID_PAYMENT_STATE("PAYMENT_409", HttpStatus.CONFLICT, "Payment cannot be changed in its current state"),
+
+    // Notification
+    NOTIFICATION_NOT_FOUND("NOTIFICATION_404", HttpStatus.NOT_FOUND, "Notification not found"),
+
+    // Media
+    MEDIA_NOT_FOUND("MEDIA_404", HttpStatus.NOT_FOUND, "Media asset not found"),
+    INVALID_MEDIA_FILE("MEDIA_400", HttpStatus.BAD_REQUEST, "File is not a supported image"),
+    FILE_TOO_LARGE("MEDIA_413", HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded file exceeds the maximum allowed size"),
+
+    // Analytics
+    REPORT_NOT_FOUND("ANALYTICS_404", HttpStatus.NOT_FOUND, "Report not found");
 
     private final String code;
     private final HttpStatus status;
