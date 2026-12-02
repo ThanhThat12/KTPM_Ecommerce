@@ -11,10 +11,14 @@ import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
 public class RevenueReportGenerator extends AbstractReportGenerator<Order> {
+
+    /** Money is earned only once the order is paid (COD still PENDING is not revenue yet). */
+    private static final Set<OrderStatus> EARNED = Set.of(OrderStatus.PAID, OrderStatus.SHIPPING, OrderStatus.DELIVERED);
 
     private final OrderRepository orderRepository;
 
@@ -30,23 +34,17 @@ public class RevenueReportGenerator extends AbstractReportGenerator<Order> {
 
     @Override
     protected Map<String, Object> aggregateMetrics(List<Order> orders) {
-        List<Order> validOrders = orders.stream()
-                .filter(o -> o.getStatus() != OrderStatus.CANCELLED)
-                .toList();
-
-        BigDecimal totalRevenue = validOrders.stream()
-                .map(Order::getTotalAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        BigDecimal avgOrderValue = validOrders.isEmpty()
+        List<Order> earned = orders.stream().filter(o -> EARNED.contains(o.getStatus())).toList();
+        BigDecimal revenue = earned.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal average = earned.isEmpty()
                 ? BigDecimal.ZERO
-                : totalRevenue.divide(BigDecimal.valueOf(validOrders.size()), 2, RoundingMode.HALF_UP);
+                : revenue.divide(BigDecimal.valueOf(earned.size()), 2, RoundingMode.HALF_UP);
 
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("totalOrders", orders.size());
-        metrics.put("completedOrActiveOrders", validOrders.size());
-        metrics.put("totalRevenue", totalRevenue);
-        metrics.put("averageOrderValue", avgOrderValue);
+        metrics.put("completedOrActiveOrders", earned.size());
+        metrics.put("totalRevenue", revenue);
+        metrics.put("averageOrderValue", average);
         return metrics;
     }
 }

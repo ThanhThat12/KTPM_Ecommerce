@@ -6,10 +6,12 @@ import com.example.ecommerce.notification.dto.NotificationRequest;
 import com.example.ecommerce.notification.model.NotificationChannel;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 
 /**
- * Observer Pattern subscriber: sends order confirmation and cancellation notifications.
+ * Observer (subscriber): notifies the customer when an order is placed or cancelled.
+ * {@code @Async}: runs on a background thread, so an error here never breaks the order request.
  */
 @Component
 @RequiredArgsConstructor
@@ -17,29 +19,24 @@ public class OrderNotificationListener {
 
     private final NotificationService notificationService;
 
+    @Async
     @EventListener
     public void onOrderPlaced(OrderPlacedEvent event) {
-        String title = "Order Confirmed #" + event.orderId();
-        String content = "Your order totaling " + event.totalAmount() + " has been placed successfully.";
-
-        notificationService.send(new NotificationRequest(
-                event.userId(), event.userEmail(), NotificationChannel.EMAIL, title, content
-        ));
-        notificationService.send(new NotificationRequest(
-                event.userId(), event.userId(), NotificationChannel.IN_APP, title, content
-        ));
+        notifyCustomer(event.userId(), event.userEmail(),
+                "Order Confirmed #" + event.orderId(),
+                "Your order totaling " + event.totalAmount() + " has been placed successfully.");
     }
 
+    @Async
     @EventListener
     public void onOrderCancelled(OrderCancelledEvent event) {
-        String title = "Order Cancelled #" + event.orderId();
-        String content = "Your order has been cancelled. Reason: " + event.reason();
+        notifyCustomer(event.userId(), event.userEmail(),
+                "Order Cancelled #" + event.orderId(),
+                "Your order has been cancelled. Reason: " + event.reason());
+    }
 
-        notificationService.send(new NotificationRequest(
-                event.userId(), event.userEmail(), NotificationChannel.EMAIL, title, content
-        ));
-        notificationService.send(new NotificationRequest(
-                event.userId(), event.userId(), NotificationChannel.IN_APP, title, content
-        ));
+    private void notifyCustomer(String userId, String email, String title, String content) {
+        notificationService.send(new NotificationRequest(userId, email, NotificationChannel.EMAIL, title, content));
+        notificationService.send(new NotificationRequest(userId, userId, NotificationChannel.IN_APP, title, content));
     }
 }

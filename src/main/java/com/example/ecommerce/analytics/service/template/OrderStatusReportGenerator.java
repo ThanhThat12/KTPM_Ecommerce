@@ -30,8 +30,7 @@ public class OrderStatusReportGenerator extends AbstractReportGenerator<Order> {
     protected Map<String, Object> aggregateMetrics(List<Order> orders) {
         Map<String, Object> counts = new LinkedHashMap<>();
         for (OrderStatus status : OrderStatus.values()) {
-            long count = orders.stream().filter(o -> o.getStatus() == status).count();
-            counts.put(status.name(), count);
+            counts.put(status.name(), orders.stream().filter(o -> o.getStatus() == status).count());
         }
         counts.put("TOTAL", orders.size());
         return counts;
