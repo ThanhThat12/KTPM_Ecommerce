@@ -23,19 +23,17 @@ import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -108,26 +106,23 @@ class NotificationServiceTest {
     }
 
     @Test
-    void markAllAsReadUpdatesEveryUnreadNotification() {
-        List<Notification> unread = new ArrayList<>(List.of(
-                Notification.builder().userId("u1").title("A").build(),
-                Notification.builder().userId("u1").title("B").build()));
-        when(repository.findByUserIdAndReadFalse("u1")).thenReturn(unread);
+    void notificationsPageShowsInAppOnly() {
+        when(repository.findByUserIdAndChannelOrderByCreatedAtDesc("u1", NotificationChannel.IN_APP))
+                .thenReturn(List.of(Notification.builder().userId("u1").channel(NotificationChannel.IN_APP).build()));
 
-        assertEquals(2, service.markAllAsRead(owner));
-        assertTrue(unread.stream().allMatch(Notification::isRead));
+        assertEquals(1, service.getByUserId("u1", owner).size());
+        verify(repository).findByUserIdAndChannelOrderByCreatedAtDesc("u1", NotificationChannel.IN_APP);
     }
 
     @Test
-    void listenerSendsEmailAndInAppAndNeverPropagatesErrors() {
-        NotificationService failing = mock(NotificationService.class);
-        when(failing.send(any())).thenThrow(new RuntimeException("db down"));
-        OrderNotificationListener listener = new OrderNotificationListener(failing);
+    void listenerSendsEmailAndInAppForEveryOrderEvent() {
+        NotificationService notificationService = mock(NotificationService.class);
+        OrderNotificationListener listener = new OrderNotificationListener(notificationService);
 
-        OrderPlacedEvent event = new OrderPlacedEvent("o1", "u1", "u1@test.vn",
-                new BigDecimal("100000"), List.of(), Instant.now());
+        listener.onOrderPlaced(new OrderPlacedEvent("o1", "u1", "u1@test.vn",
+                new BigDecimal("100000"), List.of(), Instant.now()));
 
-        assertDoesNotThrow(() -> listener.onOrderPlaced(event));
-        verify(failing, times(2)).send(any());
+        verify(notificationService).send(argThat(r -> r.channel() == NotificationChannel.EMAIL));
+        verify(notificationService).send(argThat(r -> r.channel() == NotificationChannel.IN_APP));
     }
 }

@@ -40,11 +40,8 @@ public enum ErrorCode {
 
     // Media
     MEDIA_NOT_FOUND("MEDIA_404", HttpStatus.NOT_FOUND, "Media asset not found"),
-    INVALID_MEDIA_FILE("MEDIA_400", HttpStatus.BAD_REQUEST, "File is not a supported image"),
-    FILE_TOO_LARGE("MEDIA_413", HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded file exceeds the maximum allowed size"),
-
-    // Analytics
-    REPORT_NOT_FOUND("ANALYTICS_404", HttpStatus.NOT_FOUND, "Report not found");
+    INVALID_MEDIA_FILE("MEDIA_400", HttpStatus.BAD_REQUEST, "Only real JPEG, PNG, WEBP and GIF images are allowed"),
+    FILE_TOO_LARGE("MEDIA_413", HttpStatus.PAYLOAD_TOO_LARGE, "Uploaded file exceeds the maximum allowed size");
 
     private final String code;
     private final HttpStatus status;

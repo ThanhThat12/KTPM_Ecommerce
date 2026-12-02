@@ -32,10 +32,8 @@ public class Notification extends BaseDocument {
     @Builder.Default
     private boolean read = false;
 
-    /** Delivery result reported by the channel sender. */
-    @Builder.Default
-    private NotificationStatus status = NotificationStatus.PENDING;
+    private NotificationStatus status;
 
-    /** Error message when status is FAILED. */
+    /** Set only when status is FAILED. */
     private String failureReason;
 }

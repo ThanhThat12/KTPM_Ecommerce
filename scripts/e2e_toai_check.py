@@ -90,21 +90,19 @@ elapsed = time.time() - t0
 check(1, "Khach dat don COD thanh cong", cod["status"] == "PENDING", f"order={cod['id']} status={cod['status']} ({elapsed:.2f}s)")
 
 time.sleep(1.5)  # listener is @Async
-s, r, _ = call("GET", "/api/notifications/me", cust)
+s, r, _ = call("GET", f"/api/notifications/users/{cust_id}", cust)
 notes = r["data"]
-channels = sorted(n["channel"] for n in notes)
-check(2, "Tu sinh 2 thong bao EMAIL + IN_APP, status SENT",
-      channels == ["EMAIL", "IN_APP"] and all(n["status"] == "SENT" for n in notes), f"{channels}")
+check(2, "Trang thong bao: 1 thong bao IN_APP (khong bi nhan doi), status SENT",
+      [n["channel"] for n in notes] == ["IN_APP"] and notes[0]["status"] == "SENT", f"{[n['channel'] for n in notes]}")
 
-s, r, _ = call("GET", "/api/notifications/me/unread-count", cust)
-check(3, "Dem chua doc = 2", r["data"]["unread"] == 2, f"{r['data']}")
+s, r, _ = call("PATCH", f"/api/notifications/{notes[0]['id']}/read", cust)
+check(3, "Danh dau da doc", s == 200 and r["data"]["read"] is True, f"HTTP {s}")
 
 s, r, _ = call("GET", f"/api/notifications/users/{other_id}", cust)
 check(4, "Xem thong bao cua nguoi khac bi chan (IDOR)", s == 403, f"HTTP {s}")
 
-s, r, _ = call("PATCH", "/api/notifications/me/read-all", cust)
-s2, r2, _ = call("GET", "/api/notifications/me/unread-count", cust)
-check(5, "Doc tat ca -> unread = 0", r["data"]["updated"] == 2 and r2["data"]["unread"] == 0, f"{r['data']}")
+s, r, _ = call("PATCH", f"/api/notifications/{notes[0]['id']}/read", call("POST", "/api/auth/login", body={"email": email2, "password": "Password@123"})[1]["data"]["accessToken"])
+check(5, "Nguoi khac danh dau da doc bi chan", s == 403, f"HTTP {s}")
 
 s, r, _ = call("GET", "/api/payments/me", cust)
 cod_pay = next(p for p in r["data"] if p["orderId"] == cod["id"])
@@ -150,12 +148,10 @@ s, r, _ = call("POST", "/api/media/upload", admin, raw=body, ctype=ct)
 media = r["data"]
 s2, img, hdrs = call("GET", media["url"])
 ok = (s == 201 and media["contentType"] == "image/png" and media["storedFilename"].endswith(".png")
-      and s2 == 200 and img == png and hdrs.get("X-Content-Type-Options") == "nosniff")
+      and s2 == 200 and img == png and hdrs.get("X-Content-Type-Options") == "nosniff")  # header added by Spring Security
 check(13, "Upload PNG that -> 201, luu .png, tai lai dung bytes + nosniff", ok,
       f"{media['storedFilename']} cache={hdrs.get('Cache-Control')}")
 
-s, r, _ = call("GET", "/api/media?page=0&size=5", admin)
-check("13b", "Admin xem thu vien anh", s == 200 and r["data"]["totalElements"] >= 1, f"total={r['data']['totalElements']}")
 call("DELETE", f"/api/media/{media['id']}", admin)
 s, _, _ = call("GET", media["url"])
 check("13c", "Xoa anh -> URL tra 404", s == 404, f"HTTP {s}")
@@ -164,29 +160,24 @@ check("13c", "Xoa anh -> URL tra 404", s == 404, f"HTTP {s}")
 paid = place_order("VNPAY")      # stays PAID -> counts as revenue
 pending = place_order("COD")     # stays PENDING -> must NOT count
 
-s, r, _ = call("GET", "/api/analytics/reports", admin)
-keys = sorted(x["key"] for x in r["data"])
-check(14, "Danh sach bao cao co 4 report", keys == ["orders-by-status", "revenue", "revenue-timeline", "top-products"], f"{keys}")
+s, r, _ = call("GET", "/api/analytics/top-products?limit=3", admin)
+check(14, "Top san pham (Template Method + hook bo don huy), toi da 3", s == 200 and 1 <= len(r["data"]) <= 3,
+      f"{[(p['productName'], p['totalUnitsSold']) for p in r['data']]}")
 
-s, r, _ = call("GET", "/api/analytics/reports/revenue-timeline?from=2026-01-01&to=2026-12-31", admin)
-pts = r["data"]["metrics"]["points"]
-check(15, "Revenue timeline theo ngay co du lieu", s == 200 and len(pts) >= 1, f"{pts[-1] if pts else pts}")
+s, r, _ = call("GET", "/api/analytics/orders-by-status", admin)
+check(15, "Bao cao trang thai don co TOTAL", s == 200 and r["data"]["metrics"]["TOTAL"] >= 1, f"TOTAL={r['data']['metrics']['TOTAL']}")
 
 s, orders, _ = call("GET", "/api/orders", admin)
 expected = sum(float(o["totalAmount"]) for o in orders["data"] if o["status"] in ("PAID", "SHIPPING", "DELIVERED"))
-expected_pending = sum(float(o["totalAmount"]) for o in orders["data"] if o["status"] == "PENDING")
 s, r, _ = call("GET", "/api/analytics/revenue", admin)
 m = r["data"]["metrics"]
-check(16, "Doanh thu khong tinh don PENDING", abs(float(m["totalRevenue"]) - expected) < 0.01
-      and abs(float(m["pendingRevenue"]) - expected_pending) < 0.01,
-      f"totalRevenue={m['totalRevenue']} pendingRevenue={m['pendingRevenue']}")
+check(16, "Doanh thu khong tinh don PENDING", abs(float(m["totalRevenue"]) - expected) < 0.01,
+      f"totalRevenue={m['totalRevenue']}")
 
 s, _, _ = call("GET", "/api/analytics/revenue", cust)
 check("16b", "Khach goi Analytics bi chan", s == 403, f"HTTP {s}")
-s, r, _ = call("GET", "/api/analytics/reports/khong-ton-tai", admin)
-check("16c", "Report khong ton tai -> 404", s == 404, f"HTTP {s} {r.get('code')}")
-s, r, _ = call("GET", "/api/analytics/revenue?from=2026-12-01&to=2026-11-01", admin)
-check("16d", "Khoang ngay nguoc (from > to) -> 400", s == 400, f"HTTP {s}")
+s, _, _ = call("GET", "/api/analytics/reports", admin)
+check("16c", "API /reports da bo -> 404", s == 404, f"HTTP {s}")
 
 # cleanup: cancel the pending COD order so stock is restored
 call("PATCH", f"/api/orders/{pending['id']}/cancel", cust, {"reason": "E2E cleanup"})

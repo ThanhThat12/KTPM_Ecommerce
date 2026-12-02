@@ -14,10 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
-/**
- * Read-only payment API. Charging and refunding are NOT exposed here:
- * they happen inside checkout (CheckoutFacade) and order cancellation (OrderService).
- */
+/** Read-only. Charge and refund run only inside checkout and order cancellation. */
 @RestController
 @RequestMapping("/api/payments")
 @RequiredArgsConstructor
@@ -29,7 +26,7 @@ public class PaymentController {
     public ResponseEntity<ApiResponse<List<PaymentResponse>>> getMyPayments(
             @AuthenticationPrincipal AuthenticatedUser currentUser
     ) {
-        return ResponseEntity.ok(ApiResponse.ok(paymentService.getByUserId(currentUser.getUserId(), currentUser)));
+        return ResponseEntity.ok(ApiResponse.ok(paymentService.getMyPayments(currentUser)));
     }
 
     @GetMapping("/orders/{orderId}")
@@ -38,13 +35,5 @@ public class PaymentController {
             @PathVariable String orderId
     ) {
         return ResponseEntity.ok(ApiResponse.ok(paymentService.getByOrderId(orderId, currentUser)));
-    }
-
-    @GetMapping("/users/{userId}")
-    public ResponseEntity<ApiResponse<List<PaymentResponse>>> getByUserId(
-            @AuthenticationPrincipal AuthenticatedUser currentUser,
-            @PathVariable String userId
-    ) {
-        return ResponseEntity.ok(ApiResponse.ok(paymentService.getByUserId(userId, currentUser)));
     }
 }

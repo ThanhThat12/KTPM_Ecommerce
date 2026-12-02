@@ -149,8 +149,10 @@ class PaymentServiceTest {
     }
 
     @Test
-    void strangerCannotListPaymentsOfAnotherUser() {
-        assertThrows(BusinessException.class, () -> service.getByUserId("u1", stranger));
+    void myPaymentsAreLoadedForTheCurrentUserOnly() {
+        when(repository.findByUserIdOrderByCreatedAtDesc("u2")).thenReturn(List.of());
+        assertEquals(0, service.getMyPayments(stranger).size());
+        verify(repository).findByUserIdOrderByCreatedAtDesc("u2");
     }
 
     private Payment payment(PaymentStatus status, PaymentMethod method) {

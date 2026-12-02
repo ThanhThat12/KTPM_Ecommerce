@@ -8,10 +8,7 @@ import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
 import java.util.UUID;
 
-/**
- * Adapter for Cash On Delivery. No external gateway is called: the charge only
- * schedules a cash collection, so the payment stays PENDING until delivery.
- */
+/** Cash On Delivery: no gateway call, the payment stays PENDING until the cash is collected. */
 @Component
 public class CodPaymentAdapter implements PaymentGatewayAdapter {
 
@@ -28,7 +25,6 @@ public class CodPaymentAdapter implements PaymentGatewayAdapter {
 
     @Override
     public GatewayPaymentResult refund(String transactionRef, BigDecimal amount) {
-        // Only reached when a COD payment is COMPLETED (cash already collected).
         return new GatewayPaymentResult(PaymentStatus.REFUNDED, transactionRef, "COD cash returned to customer");
     }
 }

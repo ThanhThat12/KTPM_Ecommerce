@@ -1,9 +1,9 @@
 package com.example.ecommerce.analytics.service.template;
 
-import com.example.ecommerce.analytics.dto.ReportCriteria;
-import com.example.ecommerce.analytics.service.AnalyticsOrderReader;
 import com.example.ecommerce.order.model.Order;
 import com.example.ecommerce.order.model.OrderStatus;
+import com.example.ecommerce.order.repository.OrderRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -11,49 +11,40 @@ import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Component
-public class RevenueReportGenerator extends AbstractOrderReportGenerator {
+@RequiredArgsConstructor
+public class RevenueReportGenerator extends AbstractReportGenerator<Order> {
 
-    public RevenueReportGenerator(AnalyticsOrderReader orderReader) {
-        super(orderReader);
-    }
+    /** Money is earned only once the order is paid (COD still PENDING is not revenue yet). */
+    private static final Set<OrderStatus> EARNED = Set.of(OrderStatus.PAID, OrderStatus.SHIPPING, OrderStatus.DELIVERED);
 
-    @Override
-    public String reportKey() {
-        return "revenue";
-    }
+    private final OrderRepository orderRepository;
 
     @Override
-    public String reportName() {
+    protected String reportName() {
         return "REVENUE_SUMMARY_REPORT";
     }
 
     @Override
-    protected Map<String, Object> aggregateMetrics(List<Order> orders, ReportCriteria criteria) {
-        List<Order> revenueOrders = orders.stream().filter(AbstractOrderReportGenerator::isRevenue).toList();
-        List<Order> pendingOrders = orders.stream().filter(o -> o.getStatus() == OrderStatus.PENDING).toList();
-        long cancelledOrders = orders.stream().filter(o -> o.getStatus() == OrderStatus.CANCELLED).count();
+    protected List<Order> fetchRawData() {
+        return orderRepository.findAll();
+    }
 
-        BigDecimal totalRevenue = sum(revenueOrders);
-        BigDecimal pendingRevenue = sum(pendingOrders);
-        BigDecimal avgOrderValue = revenueOrders.isEmpty()
+    @Override
+    protected Map<String, Object> aggregateMetrics(List<Order> orders) {
+        List<Order> earned = orders.stream().filter(o -> EARNED.contains(o.getStatus())).toList();
+        BigDecimal revenue = earned.stream().map(Order::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal average = earned.isEmpty()
                 ? BigDecimal.ZERO
-                : totalRevenue.divide(BigDecimal.valueOf(revenueOrders.size()), 2, RoundingMode.HALF_UP);
+                : revenue.divide(BigDecimal.valueOf(earned.size()), 2, RoundingMode.HALF_UP);
 
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("totalOrders", orders.size());
-        // Key name kept for frontend compatibility: number of orders counted as revenue (PAID/SHIPPING/DELIVERED).
-        metrics.put("completedOrActiveOrders", revenueOrders.size());
-        metrics.put("totalRevenue", totalRevenue);
-        metrics.put("averageOrderValue", avgOrderValue);
-        metrics.put("pendingOrders", pendingOrders.size());
-        metrics.put("pendingRevenue", pendingRevenue);
-        metrics.put("cancelledOrders", cancelledOrders);
+        metrics.put("completedOrActiveOrders", earned.size());
+        metrics.put("totalRevenue", revenue);
+        metrics.put("averageOrderValue", average);
         return metrics;
-    }
-
-    private static BigDecimal sum(List<Order> orders) {
-        return orders.stream().map(AbstractOrderReportGenerator::amountOf).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }
