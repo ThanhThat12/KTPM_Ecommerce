@@ -121,6 +121,15 @@ class PaymentServiceTest {
     }
 
     @Test
+    void failedPaymentIsNoOpSoOrderCanStillBeCancelled() {
+        when(repository.findByOrderId("o1")).thenReturn(Optional.of(payment(PaymentStatus.FAILED, PaymentMethod.VNPAY)));
+        PaymentResponse res = service.refundByOrderId("o1");
+        assertEquals(PaymentStatus.FAILED, res.status());
+        verify(vnPayAdapter, never()).refund(any(), any());
+        verify(repository, never()).save(any(Payment.class));
+    }
+
+    @Test
     void cannotRefundTwice() {
         when(repository.findByOrderId("o1")).thenReturn(Optional.of(payment(PaymentStatus.REFUNDED, PaymentMethod.VNPAY)));
         BusinessException ex = assertThrows(BusinessException.class, () -> service.refundByOrderId("o1"));

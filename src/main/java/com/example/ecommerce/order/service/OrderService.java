@@ -68,12 +68,18 @@ public class OrderService {
         Order order = getEntityById(orderId);
         String effectiveReason = (reason == null || reason.isBlank()) ? "Cancelled by user" : reason.trim();
 
+        // 1. Validate the transition in memory only (throws if the order cannot be cancelled).
         stateResolver.resolve(order.getStatus()).cancel(order, effectiveReason);
-        Order saved = orderRepository.save(order);
 
-        if (saved.getPaymentTransactionRef() != null) {
-            paymentService.refundByOrderId(saved.getId());
+        // 2. Reverse the payment BEFORE persisting the order: MongoDB has no transaction here,
+        //    so if the refund fails the order must stay in its previous status instead of being
+        //    saved as CANCELLED without OrderCancelledEvent (stock would never be restored).
+        if (order.getPaymentTransactionRef() != null) {
+            paymentService.refundByOrderId(order.getId());
         }
+
+        // 3. Persist and notify observers (stock restore, notifications).
+        Order saved = orderRepository.save(order);
 
         List<OrderPlacedEvent.OrderItemSnapshot> snapshots = saved.getItems().stream()
                 .map(i -> new OrderPlacedEvent.OrderItemSnapshot(i.getProductId(), i.getQuantity()))

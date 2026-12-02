@@ -59,13 +59,18 @@ public class PaymentService {
      * <ul>
      *   <li>COMPLETED -> ask the gateway to refund -> REFUNDED</li>
      *   <li>PENDING   -> nothing was collected, just void it -> CANCELLED (no gateway call)</li>
-     *   <li>FAILED / REFUNDED / CANCELLED -> rejected, prevents double refunds</li>
+     *   <li>FAILED    -> no money was collected, nothing to reverse: returned unchanged (no-op)</li>
+     *   <li>REFUNDED / CANCELLED -> rejected, prevents double refunds</li>
      * </ul>
      */
     public PaymentResponse refundByOrderId(String orderId) {
         Payment payment = findEntityByOrderId(orderId);
 
         switch (payment.getStatus()) {
+            case FAILED -> {
+                // The charge never went through, so cancelling the order must not fail because of it.
+                return PaymentResponse.from(payment);
+            }
             case COMPLETED -> {
                 PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(payment.getMethod());
                 GatewayPaymentResult result = adapter.refund(payment.getTransactionRef(), payment.getAmount());
