@@ -10,7 +10,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Factory Method Pattern: selects the concrete NotificationSender by channel.
+ * Simple Factory (registry): returns the NotificationSender for a channel.
+ * Spring injects every sender bean, so a new channel needs no change here (Open/Closed).
  */
 @Component
 public class NotificationSenderFactory {
