@@ -32,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.doReturn;
@@ -100,6 +101,26 @@ class PaymentServiceTest {
         assertEquals(PaymentStatus.COMPLETED, charged.status());
         assertEquals(PaymentStatus.REFUNDED, refunded.status());
         assertEquals(charged.transactionRef(), refunded.transactionRef());
+    }
+
+    @Test
+    void moMoRefundOfALegacyRefFailsClearlyInsteadOfThrowing() {
+        MoMoSdkClient sdk = mock(MoMoSdkClient.class);
+        GatewayPaymentResult result = new MoMoPaymentAdapter(sdk).refund("MOMO-AB12CD34EF", new BigDecimal("150000"));
+
+        assertEquals(PaymentStatus.FAILED, result.status());
+        verify(sdk, never()).refund(anyLong(), anyLong());
+    }
+
+    @Test
+    void legacyMoMoRefKeepsThePaymentCompletedWithAPaymentError() {
+        Payment legacy = payment(PaymentStatus.COMPLETED, PaymentMethod.MOMO);
+        legacy.setTransactionRef("MOMO-AB12CD34EF");
+        when(repository.findByOrderId("o1")).thenReturn(Optional.of(legacy));
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.refundByOrderId("o1"));
+        assertEquals(ErrorCode.PAYMENT_FAILED, ex.getErrorCode());
+        assertEquals(PaymentStatus.COMPLETED, legacy.getStatus());
     }
 
     // ---------- processPayment ----------
