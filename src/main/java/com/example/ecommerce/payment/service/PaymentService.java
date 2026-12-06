@@ -2,18 +2,26 @@ package com.example.ecommerce.payment.service;
 
 import com.example.ecommerce.common.exception.BusinessException;
 import com.example.ecommerce.common.exception.ErrorCode;
+import com.example.ecommerce.common.security.AuthenticatedUser;
 import com.example.ecommerce.payment.dto.GatewayPaymentResult;
 import com.example.ecommerce.payment.dto.PaymentRequest;
 import com.example.ecommerce.payment.dto.PaymentResponse;
 import com.example.ecommerce.payment.model.Payment;
+import com.example.ecommerce.payment.model.PaymentStatus;
 import com.example.ecommerce.payment.repository.PaymentRepository;
-import com.example.ecommerce.payment.service.adapter.PaymentGatewayAdapter;
 import com.example.ecommerce.payment.service.factory.PaymentGatewayFactory;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
 import java.util.List;
 
+/**
+ * Payment lifecycle: PENDING (COD) --collect--> COMPLETED --refund--> REFUNDED
+ *                    PENDING --cancel--> CANCELLED
+ * processPayment / markCollected / refundByOrderId are internal: called only by the order module.
+ */
 @Service
 @RequiredArgsConstructor
 public class PaymentService {
@@ -22,12 +30,12 @@ public class PaymentService {
     private final PaymentGatewayFactory paymentGatewayFactory;
 
     public PaymentResponse processPayment(PaymentRequest request) {
-        if (request == null || request.orderId() == null || request.amount() == null || request.method() == null) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Order ID, amount, and payment method are required");
+        validate(request);
+        if (paymentRepository.findByOrderId(request.orderId()).isPresent()) {
+            throw alreadyPaid();
         }
-
-        PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(request.method());
-        GatewayPaymentResult result = adapter.charge(request.orderId(), request.amount());
+        GatewayPaymentResult result = paymentGatewayFactory.getAdapter(request.method())
+                .charge(request.orderId(), request.amount());
 
         Payment payment = Payment.builder()
                 .orderId(request.orderId())
@@ -38,29 +46,93 @@ public class PaymentService {
                 .transactionRef(result.transactionRef())
                 .gatewayMessage(result.message())
                 .build();
+        try {
+            return PaymentResponse.from(paymentRepository.save(payment));
+        } catch (DuplicateKeyException ex) {
+            // Two checkouts for the same order raced past the check above; the unique index stops the second.
+            throw alreadyPaid();
+        }
+    }
 
+    /** Cash collected on delivery: PENDING -> COMPLETED. A prepaid (COMPLETED) payment is left as is. */
+    public PaymentResponse markCollected(String orderId) {
+        Payment payment = findByOrderId(orderId);
+        switch (payment.getStatus()) {
+            case COMPLETED -> {
+                return PaymentResponse.from(payment);
+            }
+            case PENDING -> {
+                payment.setStatus(PaymentStatus.COMPLETED);
+                payment.setGatewayMessage("Cash collected on delivery");
+            }
+            default -> throw invalidState("collect", payment);
+        }
         return PaymentResponse.from(paymentRepository.save(payment));
     }
 
+    /**
+     * COMPLETED -> refunded through the gateway, PENDING -> voided (nothing was collected),
+     * FAILED -> nothing to undo. Anything else is rejected, so a payment is never refunded twice.
+     */
     public PaymentResponse refundByOrderId(String orderId) {
-        Payment payment = paymentRepository.findByOrderId(orderId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Payment not found"));
-        PaymentGatewayAdapter adapter = paymentGatewayFactory.getAdapter(payment.getMethod());
-        GatewayPaymentResult result = adapter.refund(payment.getTransactionRef(), payment.getAmount());
-        payment.setStatus(result.status());
-        payment.setGatewayMessage(result.message());
+        Payment payment = findByOrderId(orderId);
+        switch (payment.getStatus()) {
+            case FAILED -> {
+                return PaymentResponse.from(payment);
+            }
+            case COMPLETED -> {
+                GatewayPaymentResult result = paymentGatewayFactory.getAdapter(payment.getMethod())
+                        .refund(payment.getTransactionRef(), payment.getAmount());
+                if (result.status() != PaymentStatus.REFUNDED) {
+                    // Keep the payment COMPLETED: the money has not been returned.
+                    throw new BusinessException(ErrorCode.PAYMENT_FAILED, "Refund rejected: " + result.message());
+                }
+                payment.setStatus(PaymentStatus.REFUNDED);
+                payment.setGatewayMessage(result.message());
+            }
+            case PENDING -> {
+                payment.setStatus(PaymentStatus.CANCELLED);
+                payment.setGatewayMessage("Payment voided before collection");
+            }
+            default -> throw invalidState("refund", payment);
+        }
         return PaymentResponse.from(paymentRepository.save(payment));
     }
 
-    public PaymentResponse getByOrderId(String orderId) {
-        return paymentRepository.findByOrderId(orderId)
-                .map(PaymentResponse::from)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Payment not found"));
+    /** Owner or ADMIN. */
+    public PaymentResponse getByOrderId(String orderId, AuthenticatedUser currentUser) {
+        Payment payment = findByOrderId(orderId);
+        if (!currentUser.canAccess(payment.getUserId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "You cannot view this payment");
+        }
+        return PaymentResponse.from(payment);
     }
 
-    public List<PaymentResponse> getByUserId(String userId) {
-        return paymentRepository.findByUserId(userId).stream()
+    public List<PaymentResponse> getMyPayments(AuthenticatedUser currentUser) {
+        return paymentRepository.findByUserIdOrderByCreatedAtDesc(currentUser.getUserId()).stream()
                 .map(PaymentResponse::from)
                 .toList();
+    }
+
+    private Payment findByOrderId(String orderId) {
+        return paymentRepository.findByOrderId(orderId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.PAYMENT_NOT_FOUND));
+    }
+
+    private static void validate(PaymentRequest request) {
+        if (request == null || request.orderId() == null || request.userId() == null || request.method() == null
+                || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "Order ID, user ID, payment method and a positive amount are required");
+        }
+    }
+
+    private static BusinessException alreadyPaid() {
+        return new BusinessException(ErrorCode.INVALID_PAYMENT_STATE, "Order already has a payment");
+    }
+
+    private static BusinessException invalidState(String action, Payment payment) {
+        return new BusinessException(ErrorCode.INVALID_PAYMENT_STATE,
+                "Cannot " + action + " a payment in status " + payment.getStatus());
     }
 }

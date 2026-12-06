@@ -6,6 +6,7 @@ import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
@@ -18,8 +19,11 @@ import java.math.BigDecimal;
 @Document(collection = "payments")
 public class Payment extends BaseDocument {
 
+    /** One payment per order: the unique index blocks a double charge from concurrent checkouts. */
+    @Indexed(unique = true)
     private String orderId;
 
+    @Indexed
     private String userId;
 
     private BigDecimal amount;
