@@ -20,6 +20,7 @@ import java.util.List;
 /**
  * Payment lifecycle: PENDING (COD) --collect--> COMPLETED --refund--> REFUNDED
  *                    PENDING --cancel--> CANCELLED
+ * A zero total (e.g. a voucher covering the whole order) is COMPLETED at once, without any gateway call.
  * processPayment / markCollected / refundByOrderId are internal: called only by the order module.
  */
 @Service
@@ -29,13 +30,17 @@ public class PaymentService {
     private final PaymentRepository paymentRepository;
     private final PaymentGatewayFactory paymentGatewayFactory;
 
+    /** Ref of a zero-total payment; non-null so the order module still settles and reverses it. */
+    private static final String FREE_REF_PREFIX = "FREE-";
+
     public PaymentResponse processPayment(PaymentRequest request) {
         validate(request);
         if (paymentRepository.findByOrderId(request.orderId()).isPresent()) {
             throw alreadyPaid();
         }
-        GatewayPaymentResult result = paymentGatewayFactory.getAdapter(request.method())
-                .charge(request.orderId(), request.amount());
+        GatewayPaymentResult result = isFree(request.amount())
+                ? new GatewayPaymentResult(PaymentStatus.COMPLETED, FREE_REF_PREFIX + request.orderId(), "Nothing to charge")
+                : paymentGatewayFactory.getAdapter(request.method()).charge(request.orderId(), request.amount());
 
         Payment payment = Payment.builder()
                 .orderId(request.orderId())
@@ -72,15 +77,23 @@ public class PaymentService {
 
     /**
      * COMPLETED -> refunded through the gateway, PENDING -> voided (nothing was collected),
-     * FAILED -> nothing to undo. Anything else is rejected, so a payment is never refunded twice.
+     * FAILED -> nothing to undo.
+     * Idempotent: an already REFUNDED / CANCELLED payment is returned as is, with no second gateway call.
+     * cancelOrder refunds before saving the order, so a retry after a failed save must not be blocked here.
      */
     public PaymentResponse refundByOrderId(String orderId) {
         Payment payment = findByOrderId(orderId);
         switch (payment.getStatus()) {
-            case FAILED -> {
+            case FAILED, REFUNDED, CANCELLED -> {
                 return PaymentResponse.from(payment);
             }
             case COMPLETED -> {
+                if (isFree(payment.getAmount())) {
+                    // Nothing was charged, so there is nothing to send back through the gateway.
+                    payment.setStatus(PaymentStatus.REFUNDED);
+                    payment.setGatewayMessage("Nothing to refund");
+                    return PaymentResponse.from(paymentRepository.save(payment));
+                }
                 GatewayPaymentResult result = paymentGatewayFactory.getAdapter(payment.getMethod())
                         .refund(payment.getTransactionRef(), payment.getAmount());
                 if (result.status() != PaymentStatus.REFUNDED) {
@@ -121,10 +134,14 @@ public class PaymentService {
 
     private static void validate(PaymentRequest request) {
         if (request == null || request.orderId() == null || request.userId() == null || request.method() == null
-                || request.amount() == null || request.amount().compareTo(BigDecimal.ZERO) <= 0) {
+                || request.amount() == null || request.amount().signum() < 0) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST,
-                    "Order ID, user ID, payment method and a positive amount are required");
+                    "Order ID, user ID, payment method and a non-negative amount are required");
         }
+    }
+
+    private static boolean isFree(BigDecimal amount) {
+        return amount.signum() == 0;
     }
 
     private static BusinessException alreadyPaid() {

@@ -119,11 +119,29 @@ class PaymentServiceTest {
     }
 
     @Test
-    void rejectsZeroOrNegativeAmount() {
-        assertThrows(BusinessException.class, () ->
-                service.processPayment(new PaymentRequest("o1", "u1", BigDecimal.ZERO, PaymentMethod.COD)));
+    void rejectsNegativeAmount() {
         assertThrows(BusinessException.class, () ->
                 service.processPayment(new PaymentRequest("o1", "u1", new BigDecimal("-5"), PaymentMethod.COD)));
+    }
+
+    @Test
+    void zeroTotalIsCompletedWithoutCallingTheGateway() {
+        // A fixed voucher >= subtotal makes the final total 0 (shipping is free at 0 too).
+        when(repository.findByOrderId("o1")).thenReturn(Optional.empty());
+        PaymentResponse res = service.processPayment(new PaymentRequest("o1", "u1", BigDecimal.ZERO, PaymentMethod.VNPAY));
+        assertEquals(PaymentStatus.COMPLETED, res.status());
+        assertEquals("FREE-o1", res.transactionRef()); // non-null: the order module still refunds/collects it
+        verify(vnPayAdapter, never()).charge(any(), any());
+    }
+
+    @Test
+    void zeroTotalPaymentIsRefundedWithoutCallingTheGateway() {
+        Payment free = payment(PaymentStatus.COMPLETED, PaymentMethod.MOMO);
+        free.setAmount(BigDecimal.ZERO);
+        free.setTransactionRef("FREE-o1"); // not a MoMo numeric id: the gateway must never see it
+        when(repository.findByOrderId("o1")).thenReturn(Optional.of(free));
+
+        assertEquals(PaymentStatus.REFUNDED, service.refundByOrderId("o1").status());
     }
 
     @Test
@@ -203,11 +221,19 @@ class PaymentServiceTest {
     }
 
     @Test
-    void cannotRefundTwice() {
+    void refundingAgainIsANoOpSoACancelRetryIsNotBlocked() {
+        // cancelOrder refunds, then the order save fails: the retry must succeed without a second refund.
         when(repository.findByOrderId("o1")).thenReturn(Optional.of(payment(PaymentStatus.REFUNDED, PaymentMethod.VNPAY)));
-        BusinessException ex = assertThrows(BusinessException.class, () -> service.refundByOrderId("o1"));
-        assertEquals(ErrorCode.INVALID_PAYMENT_STATE, ex.getErrorCode());
+        assertEquals(PaymentStatus.REFUNDED, service.refundByOrderId("o1").status());
         verify(vnPayAdapter, never()).refund(any(), any());
+        verify(repository, never()).save(any(Payment.class));
+    }
+
+    @Test
+    void voidingAgainIsANoOp() {
+        when(repository.findByOrderId("o1")).thenReturn(Optional.of(payment(PaymentStatus.CANCELLED, PaymentMethod.COD)));
+        assertEquals(PaymentStatus.CANCELLED, service.refundByOrderId("o1").status());
+        verify(repository, never()).save(any(Payment.class));
     }
 
     // ---------- ownership (IDOR) ----------
