@@ -111,6 +111,16 @@ class MediaServiceTest {
     }
 
     @Test
+    void keepsFileOnceMetadataIsSaved() throws IOException {
+        MockMultipartFile file = new MockMultipartFile("file", "a.jpg", "image/jpeg", ImageTypeTest.JPEG);
+
+        MediaResponse res = service.upload(file, "admin-1");
+
+        verify(storage, never()).delete(any());
+        assertTrue(Files.exists(uploadDir.resolve(res.storedFilename())));
+    }
+
+    @Test
     void deleteRemovesMetadataThenFile() {
         MediaResponse res = service.upload(new MockMultipartFile("file", "a.jpg", "image/jpeg", ImageTypeTest.JPEG), "admin-1");
         MediaAsset asset = MediaAsset.builder().storedFilename(res.storedFilename()).build();

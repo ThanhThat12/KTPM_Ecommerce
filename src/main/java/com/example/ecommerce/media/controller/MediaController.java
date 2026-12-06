@@ -41,7 +41,8 @@ public class MediaController {
     }
 
     /**
-     * Public. Stored names are random UUIDs that never change, so browsers may cache them for a long time.
+     * Public. Stored names are random UUIDs whose content never changes, so caching is safe; max-age is kept short
+     * because a deleted image must stop being served soon (browsers and proxies keep cached copies until it expires).
      * nosniff stops the browser from guessing another type (e.g. HTML) from the bytes.
      */
     @GetMapping("/files/{storedFilename}")
@@ -50,7 +51,7 @@ public class MediaController {
         byte[] bytes = mediaService.loadBytes(storedFilename);
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(asset.getContentType()))
-                .cacheControl(CacheControl.maxAge(Duration.ofDays(30)).cachePublic())
+                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)))
                 .header("X-Content-Type-Options", "nosniff")
                 .body(bytes);
     }

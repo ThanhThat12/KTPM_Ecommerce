@@ -30,4 +30,16 @@ class ImageTypeTest {
         assertEquals(Optional.empty(), ImageType.detect("RIFF\u0000\u0000\u0000\u0000WAVE".getBytes(StandardCharsets.ISO_8859_1)));
         assertEquals(Optional.empty(), ImageType.detect(new byte[0]));
     }
+
+    @Test
+    void webpNeedsBothRiffAndWebpMarkers() {
+        assertEquals(Optional.empty(), ImageType.detect("xxxxxxxxWEBP".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(Optional.empty(), ImageType.detect("<html><bWEBP<script>".getBytes(StandardCharsets.US_ASCII)));
+    }
+
+    @Test
+    void gifNeedsFullVersionedHeader() {
+        assertEquals(Optional.of(ImageType.GIF), ImageType.detect("GIF87a......".getBytes(StandardCharsets.US_ASCII)));
+        assertEquals(Optional.empty(), ImageType.detect("GIF8xxxxxxxx".getBytes(StandardCharsets.US_ASCII)));
+    }
 }

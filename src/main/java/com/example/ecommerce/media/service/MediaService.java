@@ -48,8 +48,9 @@ public class MediaService {
                 .url(url)
                 .uploadedByUserId(userId)
                 .build();
+        MediaAsset saved;
         try {
-            return MediaResponse.from(mediaRepository.save(asset));
+            saved = mediaRepository.save(asset);
         } catch (RuntimeException ex) {
             // Without metadata the file could never be served or deleted, so remove it.
             // A cleanup failure must not hide the original error.
@@ -60,6 +61,7 @@ public class MediaService {
             }
             throw ex;
         }
+        return MediaResponse.from(saved); // outside the try: the record exists now, so the file must stay
     }
 
     public MediaAsset getByStoredFilename(String storedFilename) {

@@ -42,6 +42,32 @@ class LocalFileStorageAdapterTest {
     }
 
     @Test
+    void failedWriteLeavesNoFileBehind() throws Exception {
+        MockMultipartFile broken = new MockMultipartFile("file", new byte[]{1, 2, 3}) {
+            @Override
+            public java.io.InputStream getInputStream() {
+                return new java.io.InputStream() {
+                    private int sent;
+
+                    @Override
+                    public int read() throws java.io.IOException {
+                        if (sent++ < 2) {
+                            return 7;
+                        }
+                        throw new java.io.IOException("disk full");
+                    }
+                };
+            }
+        };
+
+        assertThrows(java.io.UncheckedIOException.class, () -> storage.store(broken, "abc.png"));
+
+        try (var files = Files.list(root.resolve("uploads"))) {
+            assertEquals(0, files.count()); // neither abc.png nor the temp file
+        }
+    }
+
+    @Test
     void missingFileIsMediaNotFound() {
         BusinessException ex = assertThrows(BusinessException.class, () -> storage.load("nope.png"));
         assertEquals(ErrorCode.MEDIA_NOT_FOUND, ex.getErrorCode());

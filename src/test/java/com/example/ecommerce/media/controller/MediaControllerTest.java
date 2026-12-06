@@ -46,7 +46,7 @@ class MediaControllerTest {
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(new byte[]{1, 2, 3}))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
-                .andExpect(header().string("Cache-Control", "max-age=2592000, public"));
+                .andExpect(header().string("Cache-Control", "max-age=3600"));
     }
 
     @Test
