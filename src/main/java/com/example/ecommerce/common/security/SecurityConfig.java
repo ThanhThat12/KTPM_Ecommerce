@@ -65,7 +65,9 @@ public class SecurityConfig {
                                 "/api/products",
                                 "/api/vouchers",
                                 "/api/flash-sales",
-                                "/api/shipping/shipments"
+                                "/api/shipping/shipments",
+                                "/api/notifications",
+                                "/api/media/upload"
                         ).hasRole("ADMIN")
                         .requestMatchers(HttpMethod.PUT, "/api/products/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/products/**", "/api/media/**").hasRole("ADMIN")
