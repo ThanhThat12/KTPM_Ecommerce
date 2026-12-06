@@ -3,6 +3,7 @@ package com.example.ecommerce.analytics.service.template;
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.OrderStatus;
 import com.example.ecommerce.order.service.OrderService;
+import com.example.ecommerce.payment.model.PaymentMethod;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -14,8 +15,8 @@ import java.util.Set;
  */
 public abstract class OrderReportGenerator extends AbstractReportGenerator<OrderResponse> {
 
-    /** Orders whose money is actually earned. A COD order still PENDING is not a sale yet. */
-    private static final Set<OrderStatus> SALE_STATUSES =
+    /** Prepaid orders (VNPay, MoMo) are earned once paid. */
+    private static final Set<OrderStatus> PREPAID_SALE_STATUSES =
             EnumSet.of(OrderStatus.PAID, OrderStatus.SHIPPING, OrderStatus.DELIVERED);
 
     private final OrderService orderService;
@@ -29,8 +30,15 @@ public abstract class OrderReportGenerator extends AbstractReportGenerator<Order
         return orderService.getAll();
     }
 
-    /** Same rule for every report, so revenue and top products always agree. */
+    /**
+     * Orders whose money is actually earned. Same rule for every report, so revenue and top products agree.
+     * COD counts only once DELIVERED: that is when the cash is collected (PaymentService.markCollected).
+     * A COD order marked PAID or SHIPPING has not brought in any money yet.
+     */
     protected static boolean isSale(OrderResponse order) {
-        return SALE_STATUSES.contains(order.status());
+        if (order.paymentMethod() == PaymentMethod.COD) {
+            return order.status() == OrderStatus.DELIVERED;
+        }
+        return PREPAID_SALE_STATUSES.contains(order.status());
     }
 }

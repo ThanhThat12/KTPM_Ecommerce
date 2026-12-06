@@ -10,6 +10,7 @@ import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.OrderItem;
 import com.example.ecommerce.order.model.OrderStatus;
 import com.example.ecommerce.order.service.OrderService;
+import com.example.ecommerce.payment.model.PaymentMethod;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -33,6 +34,24 @@ class ReportGeneratorTest {
                 order(OrderStatus.PENDING, "70", item("p1", "Ao", "35", 2)),
                 order(OrderStatus.CANCELLED, "999", item("p3", "Giay", "999", 5))
         ));
+    }
+
+    @Test
+    void codCountsAsRevenueOnlyOnceDelivered() {
+        when(orderService.getAll()).thenReturn(List.of(
+                order(OrderStatus.PAID, PaymentMethod.COD, "100", item("p1", "Ao", "100", 1)),
+                order(OrderStatus.SHIPPING, PaymentMethod.COD, "200", item("p1", "Ao", "200", 1)),
+                order(OrderStatus.DELIVERED, PaymentMethod.COD, "300", item("p2", "Quan", "300", 1)),
+                order(OrderStatus.PAID, PaymentMethod.MOMO, "400", item("p3", "Giay", "400", 1))
+        ));
+
+        ReportResponse report = new RevenueReportGenerator(orderService).generate();
+        assertEquals(new BigDecimal("700"), report.metrics().get("totalRevenue")); // 300 COD delivered + 400 MoMo paid
+        assertEquals(2, report.metrics().get("completedOrActiveOrders"));
+
+        List<TopProductResponse> top = new AnalyticsService(null, null, new TopProductReportGenerator(orderService))
+                .getTopProducts(10);
+        assertEquals(List.of("p2", "p3"), top.stream().map(TopProductResponse::productId).sorted().toList());
     }
 
     @Test
@@ -70,8 +89,12 @@ class ReportGeneratorTest {
     }
 
     private static OrderResponse order(OrderStatus status, String total, OrderItem item) {
+        return order(status, PaymentMethod.VNPAY, total, item);
+    }
+
+    private static OrderResponse order(OrderStatus status, PaymentMethod method, String total, OrderItem item) {
         return new OrderResponse(null, "u1", List.of(item), null, new BigDecimal(total),
-                null, null, null, null, null, status, null, null);
+                null, null, method, null, null, status, null, null);
     }
 
     private static OrderItem item(String productId, String name, String unitPrice, int qty) {
