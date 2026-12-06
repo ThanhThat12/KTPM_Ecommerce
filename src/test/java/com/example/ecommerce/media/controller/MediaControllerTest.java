@@ -36,7 +36,7 @@ class MediaControllerTest {
     }
 
     @Test
-    void servesFileWithStoredTypeCacheAndNosniff() throws Exception {
+    void servesFileWithStoredTypeAndCache() throws Exception {
         when(mediaService.getByStoredFilename("a.png"))
                 .thenReturn(MediaAsset.builder().storedFilename("a.png").contentType("image/png").build());
         when(mediaService.loadBytes("a.png")).thenReturn(new byte[]{1, 2, 3});
@@ -45,7 +45,6 @@ class MediaControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/png"))
                 .andExpect(content().bytes(new byte[]{1, 2, 3}))
-                .andExpect(header().string("X-Content-Type-Options", "nosniff"))
                 .andExpect(header().string("Cache-Control", "max-age=3600"));
     }
 

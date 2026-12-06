@@ -43,7 +43,7 @@ public class MediaController {
     /**
      * Public. Stored names are random UUIDs whose content never changes, so caching is safe; max-age is kept short
      * because a deleted image must stop being served soon (browsers and proxies keep cached copies until it expires).
-     * nosniff stops the browser from guessing another type (e.g. HTML) from the bytes.
+     * X-Content-Type-Options: nosniff is added by Spring Security's default headers.
      */
     @GetMapping("/files/{storedFilename}")
     public ResponseEntity<byte[]> serveFile(@PathVariable String storedFilename) {
@@ -52,7 +52,6 @@ public class MediaController {
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(asset.getContentType()))
                 .cacheControl(CacheControl.maxAge(Duration.ofHours(1)))
-                .header("X-Content-Type-Options", "nosniff")
                 .body(bytes);
     }
 
