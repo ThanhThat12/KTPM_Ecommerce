@@ -38,7 +38,7 @@ public class LocalFileStorageAdapter implements StorageAdapter {
         try {
             Path target = resolveSafePath(storedFilename);
             if (!Files.exists(target)) {
-                throw new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Media file not found");
+                throw new BusinessException(ErrorCode.MEDIA_NOT_FOUND, "Media file not found");
             }
             return Files.readAllBytes(target);
         } catch (IOException e) {

@@ -10,50 +10,47 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.Set;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
 public class MediaService {
 
-    private static final Set<String> ALLOWED_CONTENT_TYPES = Set.of(
-            "image/jpeg", "image/png", "image/webp", "image/gif"
-    );
-
     private final MediaRepository mediaRepository;
     private final StorageAdapter storageAdapter;
 
+    /** The real image type comes from the file's magic bytes, never from the client's Content-Type or name. */
     public MediaResponse upload(MultipartFile file, String userId) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException(ErrorCode.INVALID_REQUEST, "Uploaded file must not be empty");
         }
-        String contentType = file.getContentType();
-        if (contentType == null || !ALLOWED_CONTENT_TYPES.contains(contentType.toLowerCase())) {
-            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Only JPEG, PNG, WEBP, and GIF images are allowed");
-        }
+        ImageType type = ImageType.detect(readHeader(file))
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_MEDIA_FILE));
 
-        String originalName = file.getOriginalFilename() != null ? file.getOriginalFilename() : "upload";
-        String extension = extractSafeExtension(originalName);
-        String storedFilename = UUID.randomUUID() + extension;
-
+        String storedFilename = UUID.randomUUID() + type.extension();
         String url = storageAdapter.store(file, storedFilename);
 
         MediaAsset asset = MediaAsset.builder()
-                .originalFilename(originalName)
+                .originalFilename(file.getOriginalFilename())
                 .storedFilename(storedFilename)
-                .contentType(contentType)
+                .contentType(type.mimeType())
                 .sizeBytes(file.getSize())
                 .url(url)
                 .uploadedByUserId(userId)
                 .build();
-
-        return MediaResponse.from(mediaRepository.save(asset));
+        try {
+            return MediaResponse.from(mediaRepository.save(asset));
+        } catch (RuntimeException ex) {
+            storageAdapter.delete(storedFilename); // no metadata -> the file could never be served or deleted
+            throw ex;
+        }
     }
 
     public MediaAsset getByStoredFilename(String storedFilename) {
         return mediaRepository.findByStoredFilename(storedFilename)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Media asset not found"));
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEDIA_NOT_FOUND));
     }
 
     public byte[] loadBytes(String storedFilename) {
@@ -62,17 +59,16 @@ public class MediaService {
 
     public void delete(String mediaId) {
         MediaAsset asset = mediaRepository.findById(mediaId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.RESOURCE_NOT_FOUND, "Media asset not found"));
+                .orElseThrow(() -> new BusinessException(ErrorCode.MEDIA_NOT_FOUND));
         storageAdapter.delete(asset.getStoredFilename());
         mediaRepository.delete(asset);
     }
 
-    private String extractSafeExtension(String originalName) {
-        int dot = originalName.lastIndexOf('.');
-        if (dot < 0 || dot == originalName.length() - 1) {
-            return "";
+    private byte[] readHeader(MultipartFile file) {
+        try (InputStream in = file.getInputStream()) {
+            return in.readNBytes(ImageType.HEADER_LENGTH);
+        } catch (IOException e) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST, "Could not read uploaded file");
         }
-        String ext = originalName.substring(dot).toLowerCase().replaceAll("[^a-z0-9.]", "");
-        return ext.length() <= 6 ? ext : "";
     }
 }
