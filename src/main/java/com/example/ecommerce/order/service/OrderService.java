@@ -61,6 +61,10 @@ public class OrderService {
     public OrderResponse deliverOrder(String orderId) {
         Order order = getEntityById(orderId);
         stateResolver.resolve(order.getStatus()).deliver(order);
+        // COD cash is collected at the door. Settle the payment first: if it fails, the order is not saved.
+        if (order.getPaymentTransactionRef() != null) {
+            paymentService.markCollected(order.getId());
+        }
         return OrderResponse.from(orderRepository.save(order));
     }
 
@@ -69,11 +73,11 @@ public class OrderService {
         String effectiveReason = (reason == null || reason.isBlank()) ? "Cancelled by user" : reason.trim();
 
         stateResolver.resolve(order.getStatus()).cancel(order, effectiveReason);
-        Order saved = orderRepository.save(order);
-
-        if (saved.getPaymentTransactionRef() != null) {
-            paymentService.refundByOrderId(saved.getId());
+        // Refund before saving: if the gateway rejects the refund, the order keeps its old status.
+        if (order.getPaymentTransactionRef() != null) {
+            paymentService.refundByOrderId(order.getId());
         }
+        Order saved = orderRepository.save(order);
 
         List<OrderPlacedEvent.OrderItemSnapshot> snapshots = saved.getItems().stream()
                 .map(i -> new OrderPlacedEvent.OrderItemSnapshot(i.getProductId(), i.getQuantity()))
