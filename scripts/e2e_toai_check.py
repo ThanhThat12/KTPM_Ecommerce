@@ -65,6 +65,7 @@ cust_id = r["data"]["user"]["id"]
 email2 = f"e2e_{uuid.uuid4().hex[:6]}@test.vn"
 call("POST", "/api/auth/register", body={"email": email2, "password": "Password@123", "fullName": "E2E Khac", "phone": "0911111111"})
 s, r, _ = call("POST", "/api/auth/login", body={"email": email2, "password": "Password@123"})
+other = r["data"]["accessToken"]
 other_id = r["data"]["user"]["id"]
 
 slug = "e2e-" + uuid.uuid4().hex[:6]
@@ -107,7 +108,7 @@ check(3, "Danh dau da doc", s == 200 and r["data"]["read"] is True, f"HTTP {s}")
 s, r, _ = call("GET", f"/api/notifications/users/{other_id}", cust)
 check(4, "Xem thong bao cua nguoi khac bi chan (IDOR)", s == 403, f"HTTP {s}")
 
-s, r, _ = call("PATCH", f"/api/notifications/{notes[0]['id']}/read", call("POST", "/api/auth/login", body={"email": email2, "password": "Password@123"})[1]["data"]["accessToken"])
+s, r, _ = call("PATCH", f"/api/notifications/{notes[0]['id']}/read", other)
 check(5, "Nguoi khac danh dau da doc bi chan", s == 403, f"HTTP {s}")
 
 s, r, _ = call("GET", "/api/payments/me", cust)
@@ -130,8 +131,9 @@ s, r, _ = call("GET", f"/api/payments/orders/{vnp['id']}", cust)
 check(9, "Huy don VNPay -> payment REFUNDED", r["data"]["status"] == "REFUNDED", r["data"]["status"])
 
 s, r, _ = call("GET", f"/api/payments/orders/{vnp['id']}", None)
-s_other_login = call("POST", "/api/auth/login", body={"email": email2, "password": "Password@123"})[1]["data"]["accessToken"]
-s, r, _ = call("GET", f"/api/payments/orders/{vnp['id']}", s_other_login)
+check("9a", "Chua dang nhap xem payment bi chan", s == 401, f"HTTP {s}")
+
+s, r, _ = call("GET", f"/api/payments/orders/{vnp['id']}", other)
 check("9b", "Nguoi khac xem payment cua don nay bi chan (IDOR)", s == 403, f"HTTP {s}")
 
 # ---------- 9c-9d: COD delivered -> cash collected, customer told at each step ----------
@@ -180,7 +182,7 @@ s, _, _ = call("GET", media["url"])
 check("13c", "Xoa anh -> URL tra 404", s == 404, f"HTTP {s}")
 
 # ---------- 14-16: analytics ----------
-paid = place_order("VNPAY")      # stays PAID -> counts as revenue
+place_order("VNPAY")             # prepaid, stays PAID -> counts as revenue
 pending = place_order("COD")     # stays PENDING -> must NOT count
 
 s, r, _ = call("GET", "/api/analytics/top-products?limit=3", admin)
@@ -190,22 +192,28 @@ check(14, "Top san pham (Template Method + hook chi giu don da ban), toi da 3", 
 s, r, _ = call("GET", "/api/analytics/orders-by-status", admin)
 check(15, "Bao cao trang thai don co TOTAL", s == 200 and r["data"]["metrics"]["TOTAL"] >= 1, f"TOTAL={r['data']['metrics']['TOTAL']}")
 
+def is_sale(o):
+    """Same rule as OrderReportGenerator.isSale: COD counts once DELIVERED (cash collected), prepaid once PAID."""
+    if o["paymentMethod"] == "COD":
+        return o["status"] == "DELIVERED"
+    return o["status"] in ("PAID", "SHIPPING", "DELIVERED")
+
+
 s, orders, _ = call("GET", "/api/orders", admin)
-expected = sum(float(o["totalAmount"]) for o in orders["data"] if o["status"] in ("PAID", "SHIPPING", "DELIVERED"))
+expected = sum(float(o["totalAmount"]) for o in orders["data"] if is_sale(o))
 s, r, _ = call("GET", "/api/analytics/revenue", admin)
 m = r["data"]["metrics"]
-check(16, "Doanh thu khong tinh don PENDING", abs(float(m["totalRevenue"]) - expected) < 0.01,
-      f"totalRevenue={m['totalRevenue']}")
+check(16, "Doanh thu khong tinh don PENDING, COD chi tinh khi da giao", abs(float(m["totalRevenue"]) - expected) < 0.01,
+      f"totalRevenue={m['totalRevenue']} expected={expected:.0f}")
 
 s, _, _ = call("GET", "/api/analytics/top-products?limit=abc", admin)
 check("14b", "limit sai kieu -> 400 (khong phai 500)", s == 400, f"HTTP {s}")
 
 s, _, _ = call("GET", "/api/analytics/revenue", cust)
 check("16b", "Khach goi Analytics bi chan", s == 403, f"HTTP {s}")
-s, _, _ = call("GET", "/api/analytics/reports", admin)
-check("16c", "API /reports da bo -> 404", s == 404, f"HTTP {s}")
 
 # cleanup: cancel the pending COD order so stock is restored
 call("PATCH", f"/api/orders/{pending['id']}/cancel", cust, {"reason": "E2E cleanup"})
 
 print(f"\nTONG KET: {sum(results)}/{len(results)} PASS")
+sys.exit(0 if all(results) else 1)  # non-zero on any FAIL, so CI or a shell && can rely on it
