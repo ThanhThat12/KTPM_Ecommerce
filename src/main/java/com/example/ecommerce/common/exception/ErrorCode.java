@@ -31,7 +31,9 @@ public enum ErrorCode {
 
     // Payment
     PAYMENT_FAILED("PAYMENT_400", HttpStatus.BAD_REQUEST, "Payment processing failed"),
-    UNSUPPORTED_PAYMENT_METHOD("PAYMENT_400", HttpStatus.BAD_REQUEST, "Unsupported payment method");
+    UNSUPPORTED_PAYMENT_METHOD("PAYMENT_400", HttpStatus.BAD_REQUEST, "Unsupported payment method"),
+    PAYMENT_NOT_FOUND("PAYMENT_404", HttpStatus.NOT_FOUND, "Payment not found"),
+    INVALID_PAYMENT_STATE("PAYMENT_409", HttpStatus.CONFLICT, "Invalid payment state");
 
     private final String code;
     private final HttpStatus status;
