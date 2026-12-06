@@ -1,9 +1,7 @@
 package com.example.ecommerce.analytics.service.template;
 
-import com.example.ecommerce.order.model.Order;
-import com.example.ecommerce.order.model.OrderStatus;
-import com.example.ecommerce.order.repository.OrderRepository;
-import lombok.RequiredArgsConstructor;
+import com.example.ecommerce.order.dto.OrderResponse;
+import com.example.ecommerce.order.service.OrderService;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -13,40 +11,31 @@ import java.util.List;
 import java.util.Map;
 
 @Component
-@RequiredArgsConstructor
-public class RevenueReportGenerator extends AbstractReportGenerator<Order> {
+public class RevenueReportGenerator extends OrderReportGenerator {
 
-    private final OrderRepository orderRepository;
+    public RevenueReportGenerator(OrderService orderService) {
+        super(orderService);
+    }
 
     @Override
     protected String reportName() {
         return "REVENUE_SUMMARY_REPORT";
     }
 
+    /** No filter hook here: totalOrders must still count every order. */
     @Override
-    protected List<Order> fetchRawData() {
-        return orderRepository.findAll();
-    }
-
-    @Override
-    protected Map<String, Object> aggregateMetrics(List<Order> orders) {
-        List<Order> validOrders = orders.stream()
-                .filter(o -> o.getStatus() != OrderStatus.CANCELLED)
-                .toList();
-
-        BigDecimal totalRevenue = validOrders.stream()
-                .map(Order::getTotalAmount)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-
-        BigDecimal avgOrderValue = validOrders.isEmpty()
+    protected Map<String, Object> aggregateMetrics(List<OrderResponse> orders) {
+        List<OrderResponse> sales = orders.stream().filter(OrderReportGenerator::isSale).toList();
+        BigDecimal revenue = sales.stream().map(OrderResponse::totalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal average = sales.isEmpty()
                 ? BigDecimal.ZERO
-                : totalRevenue.divide(BigDecimal.valueOf(validOrders.size()), 2, RoundingMode.HALF_UP);
+                : revenue.divide(BigDecimal.valueOf(sales.size()), 2, RoundingMode.HALF_UP);
 
         Map<String, Object> metrics = new LinkedHashMap<>();
         metrics.put("totalOrders", orders.size());
-        metrics.put("completedOrActiveOrders", validOrders.size());
-        metrics.put("totalRevenue", totalRevenue);
-        metrics.put("averageOrderValue", avgOrderValue);
+        metrics.put("completedOrActiveOrders", sales.size());
+        metrics.put("totalRevenue", revenue);
+        metrics.put("averageOrderValue", average);
         return metrics;
     }
 }
