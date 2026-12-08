@@ -11,7 +11,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Factory Method Pattern: resolves the concrete PaymentGatewayAdapter for a given PaymentMethod.
+ * Simple Factory: picks the PaymentGatewayAdapter for a PaymentMethod.
+ * Spring injects every adapter bean, so adding a provider only needs a new @Component (Open/Closed).
  */
 @Component
 public class PaymentGatewayFactory {

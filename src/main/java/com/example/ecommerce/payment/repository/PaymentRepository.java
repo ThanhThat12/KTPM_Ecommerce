@@ -10,5 +10,7 @@ public interface PaymentRepository extends MongoRepository<Payment, String> {
 
     Optional<Payment> findByOrderId(String orderId);
 
-    List<Payment> findByUserId(String userId);
+    boolean existsByOrderId(String orderId);
+
+    List<Payment> findByUserIdOrderByCreatedAtDesc(String userId);
 }

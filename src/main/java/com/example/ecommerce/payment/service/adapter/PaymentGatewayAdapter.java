@@ -6,8 +6,8 @@ import com.example.ecommerce.payment.model.PaymentMethod;
 import java.math.BigDecimal;
 
 /**
- * Adapter Pattern target interface normalizing different payment providers
- * (COD, VNPay, MoMo) behind a single contract.
+ * Adapter Pattern, <b>target</b> interface: the one contract PaymentService knows.
+ * Each adapter translates it into the API of one provider (VNPay SDK, MoMo SDK, cash on delivery).
  */
 public interface PaymentGatewayAdapter {
 
