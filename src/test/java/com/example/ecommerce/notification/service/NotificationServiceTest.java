@@ -11,6 +11,7 @@ import com.example.ecommerce.notification.model.NotificationStatus;
 import com.example.ecommerce.notification.repository.NotificationRepository;
 import com.example.ecommerce.notification.service.factory.EmailNotificationSender;
 import com.example.ecommerce.notification.service.factory.InAppNotificationSender;
+import com.example.ecommerce.notification.service.factory.NotificationDeliveryException;
 import com.example.ecommerce.notification.service.factory.NotificationSender;
 import com.example.ecommerce.notification.service.factory.NotificationSenderFactory;
 import com.example.ecommerce.notification.service.factory.SmsNotificationSender;
@@ -75,13 +76,13 @@ class NotificationServiceTest {
     void brokenChannelIsStoredAsFailedNotThrown() {
         NotificationSender broken = mock(NotificationSender.class);
         when(broken.channel()).thenReturn(NotificationChannel.EMAIL);
-        org.mockito.Mockito.doThrow(new IllegalStateException("SMTP down")).when(broken).send(any());
+        org.mockito.Mockito.doThrow(new NotificationDeliveryException("Mailbox full")).when(broken).send(any());
         service = newService(List.of(broken));
 
         NotificationResponse res = service.send(request(NotificationChannel.EMAIL));
 
         assertEquals(NotificationStatus.FAILED, res.status());
-        assertEquals("SMTP down", res.failureReason());
+        assertEquals("Mailbox full", res.failureReason());
         verify(repository).save(any(Notification.class));
     }
 
@@ -96,10 +97,23 @@ class NotificationServiceTest {
     }
 
     @Test
+    void unexpectedErrorIsStoredWithGenericReasonNotItsMessage() {
+        NotificationSender broken = mock(NotificationSender.class);
+        when(broken.channel()).thenReturn(NotificationChannel.IN_APP);
+        org.mockito.Mockito.doThrow(new IllegalStateException("Connection refused: smtp.internal:25")).when(broken).send(any());
+        service = newService(List.of(broken));
+
+        NotificationResponse res = service.send(request(NotificationChannel.IN_APP));
+
+        assertEquals(NotificationStatus.FAILED, res.status());
+        assertEquals(NotificationService.GENERIC_FAILURE_REASON, res.failureReason());
+    }
+
+    @Test
     void longFailureReasonIsTruncated() {
         NotificationSender broken = mock(NotificationSender.class);
         when(broken.channel()).thenReturn(NotificationChannel.IN_APP);
-        org.mockito.Mockito.doThrow(new IllegalStateException("x".repeat(5000))).when(broken).send(any());
+        org.mockito.Mockito.doThrow(new NotificationDeliveryException("x".repeat(5000))).when(broken).send(any());
         service = newService(List.of(broken));
 
         assertEquals(NotificationService.MAX_FAILURE_REASON_LENGTH,

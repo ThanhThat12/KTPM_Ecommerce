@@ -18,7 +18,7 @@ public class SmsNotificationSender implements NotificationSender {
     @Override
     public void send(Notification notification) {
         if (notification.getRecipient() == null || notification.getRecipient().isBlank()) {
-            throw new IllegalStateException("User has no phone number");
+            throw new NotificationDeliveryException("User has no phone number");
         }
         log.info("[SMS] To: {} | {}", notification.getRecipient(), notification.getTitle());
     }

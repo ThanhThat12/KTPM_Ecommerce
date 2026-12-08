@@ -9,6 +9,7 @@ import com.example.ecommerce.notification.model.Notification;
 import com.example.ecommerce.notification.model.NotificationChannel;
 import com.example.ecommerce.notification.model.NotificationStatus;
 import com.example.ecommerce.notification.repository.NotificationRepository;
+import com.example.ecommerce.notification.service.factory.NotificationDeliveryException;
 import com.example.ecommerce.notification.service.factory.NotificationSenderFactory;
 import com.example.ecommerce.user.model.User;
 import com.example.ecommerce.user.service.UserService;
@@ -26,6 +27,7 @@ public class NotificationService {
     static final int MAX_TITLE_LENGTH = 200;
     static final int MAX_CONTENT_LENGTH = 2000;
     static final int MAX_FAILURE_REASON_LENGTH = 500;
+    static final String GENERIC_FAILURE_REASON = "Delivery failed";
 
     private final NotificationRepository notificationRepository;
     private final NotificationSenderFactory senderFactory;
@@ -52,7 +54,7 @@ public class NotificationService {
         } catch (RuntimeException ex) {
             log.warn("{} notification to user {} failed", request.channel(), user.getId(), ex);
             notification.setStatus(NotificationStatus.FAILED);
-            notification.setFailureReason(truncate(String.valueOf(ex.getMessage()), MAX_FAILURE_REASON_LENGTH));
+            notification.setFailureReason(failureReasonOf(ex));
         }
         return NotificationResponse.from(notificationRepository.save(notification));
     }
@@ -106,6 +108,17 @@ public class NotificationService {
             case EMAIL -> user.getEmail();
             case SMS -> user.getPhone();
         };
+    }
+
+    /**
+     * The reason is stored and shown in the customer's inbox, so only messages we wrote ourselves are kept.
+     * Anything else (driver, network, library errors) becomes a generic text; the details are in the WARN log.
+     */
+    private static String failureReasonOf(RuntimeException ex) {
+        if (ex instanceof NotificationDeliveryException && ex.getMessage() != null && !ex.getMessage().isBlank()) {
+            return truncate(ex.getMessage(), MAX_FAILURE_REASON_LENGTH);
+        }
+        return GENERIC_FAILURE_REASON;
     }
 
     private static String truncate(String value, int max) {

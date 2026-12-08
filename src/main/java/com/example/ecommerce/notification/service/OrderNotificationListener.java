@@ -34,13 +34,31 @@ public class OrderNotificationListener {
     @Async
     @EventListener
     public void onOrderStatusChanged(OrderStatusChangedEvent event) {
-        String title = switch (event.newStatus()) {
-            case "PAID" -> "Order Paid #";
-            case "SHIPPING" -> "Order Shipped #";
-            case "DELIVERED" -> "Order Delivered #";
-            default -> "Order Updated #";
-        };
-        notifyCustomer(event.userId(), title + event.orderId(), "Your order is now " + event.newStatus() + ".");
+        boolean cod = "COD".equals(event.paymentMethod());
+        String title;
+        String content;
+        switch (event.newStatus()) {
+            // For COD, "pay" is the customer confirming the order: the cash is collected on delivery.
+            case "PAID" -> {
+                title = cod ? "Order Confirmed #" : "Order Paid #";
+                content = cod
+                        ? "Your cash-on-delivery order is confirmed. Please pay when it arrives."
+                        : "We have received your payment.";
+            }
+            case "SHIPPING" -> {
+                title = "Order Shipped #";
+                content = "Your order is on its way.";
+            }
+            case "DELIVERED" -> {
+                title = "Order Delivered #";
+                content = "Your order has been delivered.";
+            }
+            default -> {
+                title = "Order Updated #";
+                content = "Your order has been updated.";
+            }
+        }
+        notifyCustomer(event.userId(), title + event.orderId(), content);
     }
 
     @Async

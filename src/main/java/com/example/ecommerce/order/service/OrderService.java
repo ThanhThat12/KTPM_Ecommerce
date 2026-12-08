@@ -116,7 +116,8 @@ public class OrderService {
     private OrderResponse saveAndAnnounce(Order order) {
         Order saved = orderRepository.save(order);
         eventPublisher.publishEvent(new OrderStatusChangedEvent(
-                saved.getId(), saved.getUserId(), saved.getUserEmail(), saved.getStatus().name(), Instant.now()));
+                saved.getId(), saved.getUserId(), saved.getUserEmail(), saved.getStatus().name(),
+                saved.getPaymentMethod() != null ? saved.getPaymentMethod().name() : null, Instant.now()));
         return OrderResponse.from(saved);
     }
 

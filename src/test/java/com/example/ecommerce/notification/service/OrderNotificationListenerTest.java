@@ -39,11 +39,24 @@ class OrderNotificationListenerTest {
 
     @Test
     void statusChangeUsesMatchingTitle() {
-        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "SHIPPING", Instant.now()));
-        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "DELIVERED", Instant.now()));
+        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "SHIPPING", "VNPAY", Instant.now()));
+        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "DELIVERED", "VNPAY", Instant.now()));
 
-        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Shipped #o1")));
-        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Delivered #o1")));
+        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Shipped #o1")
+                && r.content().equals("Your order is on its way.")));
+        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Delivered #o1")
+                && r.content().equals("Your order has been delivered.")));
+    }
+
+    @Test
+    void codPayIsWordedAsConfirmationNotPayment() {
+        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "PAID", "COD", Instant.now()));
+        listener.onOrderStatusChanged(new OrderStatusChangedEvent("o2", "u1", "u1@test.com", "PAID", "MOMO", Instant.now()));
+
+        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Confirmed #o1")
+                && r.content().contains("Please pay when it arrives")));
+        verify(service, times(2)).send(argThat(r -> r.title().equals("Order Paid #o2")
+                && r.content().equals("We have received your payment.")));
     }
 
     @Test
@@ -59,7 +72,7 @@ class OrderNotificationListenerTest {
                 .thenThrow(new IllegalStateException("db down"));
 
         assertDoesNotThrow(() -> listener.onOrderStatusChanged(
-                new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "PAID", Instant.now())));
+                new OrderStatusChangedEvent("o1", "u1", "u1@test.com", "PAID", "VNPAY", Instant.now())));
 
         verify(service).send(argThat(r -> r != null && r.channel() == NotificationChannel.IN_APP));
     }
