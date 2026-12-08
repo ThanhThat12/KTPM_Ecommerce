@@ -2,6 +2,7 @@ package com.example.ecommerce.order.service;
 
 import com.example.ecommerce.common.event.OrderCancelledEvent;
 import com.example.ecommerce.common.event.OrderPlacedEvent;
+import com.example.ecommerce.common.event.OrderStatusChangedEvent;
 import com.example.ecommerce.common.exception.BusinessException;
 import com.example.ecommerce.common.exception.ErrorCode;
 import com.example.ecommerce.common.security.AuthenticatedUser;
@@ -63,13 +64,13 @@ public class OrderService {
         requireOwnerOrAdmin(order, currentUser);
         paymentService.assertOrderCanBePaid(order.getId());
         stateResolver.resolve(order.getStatus()).pay(order);
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     public OrderResponse shipOrder(String orderId) {
         Order order = getEntityById(orderId);
         stateResolver.resolve(order.getStatus()).ship(order);
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     public OrderResponse deliverOrder(String orderId) {
@@ -79,7 +80,7 @@ public class OrderService {
         if (order.getPaymentTransactionRef() != null) {
             paymentService.markCollected(order.getId());
         }
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     /** Owner or ADMIN: cancelling also refunds the payment. */
@@ -108,6 +109,14 @@ public class OrderService {
                 Instant.now()
         ));
 
+        return OrderResponse.from(saved);
+    }
+
+    /** Saves, then tells listeners (notification) the order moved forward. Published only after a successful save. */
+    private OrderResponse saveAndAnnounce(Order order) {
+        Order saved = orderRepository.save(order);
+        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                saved.getId(), saved.getUserId(), saved.getUserEmail(), saved.getStatus().name(), Instant.now()));
         return OrderResponse.from(saved);
     }
 
