@@ -7,6 +7,7 @@ import com.example.ecommerce.payment.dto.GatewayPaymentResult;
 import com.example.ecommerce.payment.dto.PaymentRequest;
 import com.example.ecommerce.payment.dto.PaymentResponse;
 import com.example.ecommerce.payment.model.Payment;
+import com.example.ecommerce.payment.model.PaymentMethod;
 import com.example.ecommerce.payment.model.PaymentStatus;
 import com.example.ecommerce.payment.repository.PaymentRepository;
 import com.example.ecommerce.payment.service.factory.PaymentGatewayFactory;
@@ -16,7 +17,7 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * processPayment, markCollected and refundByOrderId are called only by the order module
+ * processPayment, assertOrderCanBePaid, markCollected and refundByOrderId are called only by the order module
  * (CheckoutFacade, OrderService); customers can only read their own payments.
  */
 @Service
@@ -49,6 +50,22 @@ public class PaymentService {
                 .gatewayMessage(result.message())
                 .build();
         return PaymentResponse.from(paymentRepository.save(payment));
+    }
+
+    /**
+     * Called before an order moves PENDING -> PAID. Only a COD payment waiting for collection, or one already
+     * COMPLETED, may go forward. A FAILED online charge (or a REFUNDED / CANCELLED payment) must not: the order
+     * would ship and then get stuck, because markCollected refuses it on delivery.
+     * An order without a payment record (created before the payment module) is not blocked.
+     */
+    public void assertOrderCanBePaid(String orderId) {
+        paymentRepository.findByOrderId(orderId).ifPresent(payment -> {
+            boolean codAwaitingCash = payment.getStatus() == PaymentStatus.PENDING && payment.getMethod() == PaymentMethod.COD;
+            if (!codAwaitingCash && payment.getStatus() != PaymentStatus.COMPLETED) {
+                throw new BusinessException(ErrorCode.INVALID_PAYMENT_STATE,
+                        "Order cannot be marked as paid: its payment is " + payment.getStatus());
+            }
+        });
     }
 
     /** Called when the order is delivered: COD cash is collected (PENDING -> COMPLETED). */

@@ -4,6 +4,9 @@ import com.example.ecommerce.cart.dto.CartSummaryResponse;
 import com.example.ecommerce.cart.model.Cart;
 import com.example.ecommerce.cart.service.CartService;
 import com.example.ecommerce.common.event.OrderPlacedEvent;
+import com.example.ecommerce.common.exception.BusinessException;
+import com.example.ecommerce.common.exception.ErrorCode;
+import com.example.ecommerce.common.security.AuthenticatedUser;
 import com.example.ecommerce.order.dto.CheckoutRequest;
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.Order;
@@ -46,7 +49,11 @@ public class CheckoutFacade {
     private final OrderStateResolver stateResolver;
     private final ApplicationEventPublisher eventPublisher;
 
-    public OrderResponse checkout(CheckoutRequest request) {
+    /** The order is placed for request.userId(), which must be the caller (or the caller is ADMIN). */
+    public OrderResponse checkout(CheckoutRequest request, AuthenticatedUser currentUser) {
+        if (request == null || request.userId() == null || !currentUser.canAccess(request.userId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "You can only check out your own cart");
+        }
         User user = userService.getEntityById(request.userId());
         Cart cart = cartService.getOrCreateCart(user.getId());
 

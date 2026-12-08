@@ -4,6 +4,7 @@ import com.example.ecommerce.common.event.OrderCancelledEvent;
 import com.example.ecommerce.common.event.OrderPlacedEvent;
 import com.example.ecommerce.common.exception.BusinessException;
 import com.example.ecommerce.common.exception.ErrorCode;
+import com.example.ecommerce.common.security.AuthenticatedUser;
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.Order;
 import com.example.ecommerce.order.repository.OrderRepository;
@@ -30,11 +31,18 @@ public class OrderService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.ORDER_NOT_FOUND));
     }
 
-    public OrderResponse getById(String orderId) {
-        return OrderResponse.from(getEntityById(orderId));
+    /** Owner or ADMIN. */
+    public OrderResponse getById(String orderId, AuthenticatedUser currentUser) {
+        Order order = getEntityById(orderId);
+        requireOwnerOrAdmin(order, currentUser);
+        return OrderResponse.from(order);
     }
 
-    public List<OrderResponse> getByUserId(String userId) {
+    /** Owner or ADMIN. */
+    public List<OrderResponse> getByUserId(String userId, AuthenticatedUser currentUser) {
+        if (!currentUser.canAccess(userId)) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "You cannot view another user's orders");
+        }
         return orderRepository.findByUserIdOrderByCreatedAtDesc(userId).stream()
                 .map(OrderResponse::from)
                 .toList();
@@ -46,8 +54,14 @@ public class OrderService {
                 .toList();
     }
 
-    public OrderResponse markAsPaid(String orderId) {
+    /**
+     * Owner or ADMIN. Refused when the payment cannot go forward (e.g. a FAILED online charge),
+     * otherwise the order could ship and then never be delivered.
+     */
+    public OrderResponse markAsPaid(String orderId, AuthenticatedUser currentUser) {
         Order order = getEntityById(orderId);
+        requireOwnerOrAdmin(order, currentUser);
+        paymentService.assertOrderCanBePaid(order.getId());
         stateResolver.resolve(order.getStatus()).pay(order);
         return OrderResponse.from(orderRepository.save(order));
     }
@@ -68,8 +82,10 @@ public class OrderService {
         return OrderResponse.from(orderRepository.save(order));
     }
 
-    public OrderResponse cancelOrder(String orderId, String reason) {
+    /** Owner or ADMIN: cancelling also refunds the payment. */
+    public OrderResponse cancelOrder(String orderId, String reason, AuthenticatedUser currentUser) {
         Order order = getEntityById(orderId);
+        requireOwnerOrAdmin(order, currentUser);
         String effectiveReason = (reason == null || reason.isBlank()) ? "Cancelled by user" : reason.trim();
 
         stateResolver.resolve(order.getStatus()).cancel(order, effectiveReason);
@@ -93,5 +109,11 @@ public class OrderService {
         ));
 
         return OrderResponse.from(saved);
+    }
+
+    private static void requireOwnerOrAdmin(Order order, AuthenticatedUser currentUser) {
+        if (!currentUser.canAccess(order.getUserId())) {
+            throw new BusinessException(ErrorCode.FORBIDDEN, "You cannot access this order");
+        }
     }
 }

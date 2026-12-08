@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
@@ -148,6 +149,32 @@ class PaymentServiceTest {
         assertEquals(ErrorCode.PAYMENT_FAILED, ex.getErrorCode());
         assertEquals(PaymentStatus.COMPLETED, payment.getStatus());
         verify(repository, never()).save(any());
+    }
+
+    // ---- assertOrderCanBePaid ----
+
+    @Test
+    void codAwaitingCashOrCompletedPaymentCanBePaid() {
+        givenPayment(PaymentMethod.COD, PaymentStatus.PENDING);
+        assertDoesNotThrow(() -> service.assertOrderCanBePaid("o1"));
+
+        givenPayment(PaymentMethod.VNPAY, PaymentStatus.COMPLETED);
+        assertDoesNotThrow(() -> service.assertOrderCanBePaid("o1"));
+    }
+
+    @Test
+    void failedRefundedOrCancelledPaymentBlocksPay() {
+        for (PaymentStatus status : List.of(PaymentStatus.FAILED, PaymentStatus.REFUNDED, PaymentStatus.CANCELLED)) {
+            givenPayment(PaymentMethod.MOMO, status);
+            BusinessException ex = assertThrows(BusinessException.class, () -> service.assertOrderCanBePaid("o1"));
+            assertEquals(ErrorCode.INVALID_PAYMENT_STATE, ex.getErrorCode(), status.name());
+        }
+    }
+
+    @Test
+    void orderWithoutPaymentRecordIsNotBlocked() {
+        when(repository.findByOrderId("legacy")).thenReturn(Optional.empty());
+        assertDoesNotThrow(() -> service.assertOrderCanBePaid("legacy"));
     }
 
     // ---- getByOrderId (IDOR) ----
