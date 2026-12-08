@@ -12,6 +12,7 @@ public enum ErrorCode {
     RESOURCE_NOT_FOUND("COMMON_404", HttpStatus.NOT_FOUND, "Resource not found"),
     UNAUTHORIZED("COMMON_401", HttpStatus.UNAUTHORIZED, "Unauthorized"),
     FORBIDDEN("COMMON_403", HttpStatus.FORBIDDEN, "Access denied"),
+    DUPLICATE_RESOURCE("COMMON_409", HttpStatus.CONFLICT, "Resource already exists"),
 
     // User & Auth
     USER_NOT_FOUND("USER_404", HttpStatus.NOT_FOUND, "User not found"),
