@@ -2,6 +2,7 @@ package com.example.ecommerce.common.exception;
 
 import com.example.ecommerce.common.response.ApiResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
@@ -59,6 +60,16 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiResponse<Void>> handleMultipart(MultipartException ex) {
         log.warn("Multipart request could not be processed", ex);
         return error(ErrorCode.INVALID_REQUEST, "Malformed multipart request");
+    }
+
+    /**
+     * A unique index rejected a write, usually two requests racing past an "already exists?" check
+     * (e.g. two registrations with the same email). The driver message names the index and value, so it is only logged.
+     */
+    @ExceptionHandler(DuplicateKeyException.class)
+    public ResponseEntity<ApiResponse<Void>> handleDuplicateKey(DuplicateKeyException ex) {
+        log.warn("Duplicate key: {}", ex.getMostSpecificCause().getMessage());
+        return error(ErrorCode.DUPLICATE_RESOURCE, ErrorCode.DUPLICATE_RESOURCE.getDefaultMessage());
     }
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class, HttpMessageNotReadableException.class})
