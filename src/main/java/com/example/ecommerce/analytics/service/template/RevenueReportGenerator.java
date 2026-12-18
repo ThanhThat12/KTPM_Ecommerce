@@ -2,6 +2,7 @@ package com.example.ecommerce.analytics.service.template;
 
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.service.OrderService;
+import com.example.ecommerce.payment.service.PaymentService;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -13,8 +14,8 @@ import java.util.Map;
 @Component
 public class RevenueReportGenerator extends OrderReportGenerator {
 
-    public RevenueReportGenerator(OrderService orderService) {
-        super(orderService);
+    public RevenueReportGenerator(OrderService orderService, PaymentService paymentService) {
+        super(orderService, paymentService);
     }
 
     @Override
@@ -25,7 +26,7 @@ public class RevenueReportGenerator extends OrderReportGenerator {
     /** No filter hook here: totalOrders must still count every order. */
     @Override
     protected Map<String, Object> aggregateMetrics(List<OrderResponse> orders) {
-        List<OrderResponse> sales = orders.stream().filter(OrderReportGenerator::isSale).toList();
+        List<OrderResponse> sales = sales(orders);
         BigDecimal revenue = sales.stream().map(OrderResponse::totalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal average = sales.isEmpty()
                 ? BigDecimal.ZERO

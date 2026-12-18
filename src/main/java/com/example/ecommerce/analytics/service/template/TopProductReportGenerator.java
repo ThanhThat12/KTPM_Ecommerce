@@ -4,6 +4,7 @@ import com.example.ecommerce.analytics.dto.TopProductResponse;
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.OrderItem;
 import com.example.ecommerce.order.service.OrderService;
+import com.example.ecommerce.payment.service.PaymentService;
 import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
@@ -17,8 +18,8 @@ public class TopProductReportGenerator extends OrderReportGenerator {
 
     private static final String PRODUCTS = "products";
 
-    public TopProductReportGenerator(OrderService orderService) {
-        super(orderService);
+    public TopProductReportGenerator(OrderService orderService, PaymentService paymentService) {
+        super(orderService, paymentService);
     }
 
     @Override
@@ -29,7 +30,7 @@ public class TopProductReportGenerator extends OrderReportGenerator {
     /** Hook override: only real sales count (same rule as the revenue report). */
     @Override
     protected List<OrderResponse> filter(List<OrderResponse> orders) {
-        return orders.stream().filter(OrderReportGenerator::isSale).toList();
+        return sales(orders);
     }
 
     /** Most units first; ties go to the higher revenue, then productId, so the order never depends on the HashMap. */

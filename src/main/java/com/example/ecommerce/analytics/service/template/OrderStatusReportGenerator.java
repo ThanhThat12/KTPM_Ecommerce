@@ -3,6 +3,7 @@ package com.example.ecommerce.analytics.service.template;
 import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.OrderStatus;
 import com.example.ecommerce.order.service.OrderService;
+import com.example.ecommerce.payment.service.PaymentService;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashMap;
@@ -12,8 +13,8 @@ import java.util.Map;
 @Component
 public class OrderStatusReportGenerator extends OrderReportGenerator {
 
-    public OrderStatusReportGenerator(OrderService orderService) {
-        super(orderService);
+    public OrderStatusReportGenerator(OrderService orderService, PaymentService paymentService) {
+        super(orderService, paymentService);
     }
 
     @Override

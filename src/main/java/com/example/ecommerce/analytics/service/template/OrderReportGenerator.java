@@ -4,6 +4,7 @@ import com.example.ecommerce.order.dto.OrderResponse;
 import com.example.ecommerce.order.model.OrderStatus;
 import com.example.ecommerce.order.service.OrderService;
 import com.example.ecommerce.payment.model.PaymentMethod;
+import com.example.ecommerce.payment.service.PaymentService;
 
 import java.util.EnumSet;
 import java.util.List;
@@ -20,9 +21,11 @@ public abstract class OrderReportGenerator extends AbstractReportGenerator<Order
             EnumSet.of(OrderStatus.PAID, OrderStatus.SHIPPING, OrderStatus.DELIVERED);
 
     private final OrderService orderService;
+    private final PaymentService paymentService;
 
-    protected OrderReportGenerator(OrderService orderService) {
+    protected OrderReportGenerator(OrderService orderService, PaymentService paymentService) {
         this.orderService = orderService;
+        this.paymentService = paymentService;
     }
 
     @Override
@@ -31,11 +34,27 @@ public abstract class OrderReportGenerator extends AbstractReportGenerator<Order
     }
 
     /**
-     * Orders whose money is actually earned. Same rule for every report, so revenue and top products agree.
-     * COD counts only once DELIVERED: that is when the cash is collected (PaymentService.markCollected).
-     * A COD order marked PAID or SHIPPING has not brought in any money yet.
+     * Orders whose money has actually come in. Same rule for every report, so revenue and top products agree.
+     * Payments are looked up once per report, and only by the reports that need them.
      */
-    protected static boolean isSale(OrderResponse order) {
+    protected final List<OrderResponse> sales(List<OrderResponse> orders) {
+        Set<String> paidOrderIds = paymentService.completedOrderIds();
+        return orders.stream().filter(order -> isSale(order, paidOrderIds)).toList();
+    }
+
+    /**
+     * A sale needs both:
+     * <ul>
+     *   <li>its payment is COMPLETED: rules out old data where the order status moved on but the payment
+     *       FAILED or was never collected, and orders with no payment record at all (no proof of money);</li>
+     *   <li>the order status agrees: COD only once DELIVERED (cash collected by PaymentService.markCollected),
+     *       prepaid from PAID. PENDING and CANCELLED never count.</li>
+     * </ul>
+     */
+    static boolean isSale(OrderResponse order, Set<String> paidOrderIds) {
+        if (order.id() == null || !paidOrderIds.contains(order.id())) {
+            return false;
+        }
         if (order.paymentMethod() == PaymentMethod.COD) {
             return order.status() == OrderStatus.DELIVERED;
         }
