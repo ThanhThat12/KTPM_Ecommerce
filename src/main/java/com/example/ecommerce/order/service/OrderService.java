@@ -2,6 +2,7 @@ package com.example.ecommerce.order.service;
 
 import com.example.ecommerce.common.event.OrderCancelledEvent;
 import com.example.ecommerce.common.event.OrderPlacedEvent;
+import com.example.ecommerce.common.event.OrderStatusChangedEvent;
 import com.example.ecommerce.common.exception.BusinessException;
 import com.example.ecommerce.common.exception.ErrorCode;
 import com.example.ecommerce.common.security.AuthenticatedUser;
@@ -20,6 +21,8 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class OrderService {
+
+    private static final int MAX_CANCELLATION_REASON_LENGTH = 500;
 
     private final OrderRepository orderRepository;
     private final OrderStateResolver stateResolver;
@@ -63,13 +66,13 @@ public class OrderService {
         requireOwnerOrAdmin(order, currentUser);
         paymentService.assertOrderCanBePaid(order.getId());
         stateResolver.resolve(order.getStatus()).pay(order);
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     public OrderResponse shipOrder(String orderId) {
         Order order = getEntityById(orderId);
         stateResolver.resolve(order.getStatus()).ship(order);
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     public OrderResponse deliverOrder(String orderId) {
@@ -79,7 +82,7 @@ public class OrderService {
         if (order.getPaymentTransactionRef() != null) {
             paymentService.markCollected(order.getId());
         }
-        return OrderResponse.from(orderRepository.save(order));
+        return saveAndAnnounce(order);
     }
 
     /** Owner or ADMIN: cancelling also refunds the payment. */
@@ -87,6 +90,10 @@ public class OrderService {
         Order order = getEntityById(orderId);
         requireOwnerOrAdmin(order, currentUser);
         String effectiveReason = (reason == null || reason.isBlank()) ? "Cancelled by user" : reason.trim();
+        if (effectiveReason.length() > MAX_CANCELLATION_REASON_LENGTH) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "Cancellation reason must be at most " + MAX_CANCELLATION_REASON_LENGTH + " characters");
+        }
 
         stateResolver.resolve(order.getStatus()).cancel(order, effectiveReason);
         // Refund before saving: if the gateway rejects the refund, the order keeps its old status.
@@ -108,6 +115,15 @@ public class OrderService {
                 Instant.now()
         ));
 
+        return OrderResponse.from(saved);
+    }
+
+    /** Saves, then tells listeners (notification) the order moved forward. Published only after a successful save. */
+    private OrderResponse saveAndAnnounce(Order order) {
+        Order saved = orderRepository.save(order);
+        eventPublisher.publishEvent(new OrderStatusChangedEvent(
+                saved.getId(), saved.getUserId(), saved.getStatus().name(),
+                saved.getPaymentMethod() != null ? saved.getPaymentMethod().name() : null, Instant.now()));
         return OrderResponse.from(saved);
     }
 

@@ -16,6 +16,9 @@ public class EmailNotificationSender implements NotificationSender {
 
     @Override
     public void send(Notification notification) {
+        if (notification.getRecipient() == null || notification.getRecipient().isBlank()) {
+            throw new NotificationDeliveryException("User has no email address");
+        }
         log.info("[EMAIL] To: {} | Subject: {} | Body: {}",
                 notification.getRecipient(), notification.getTitle(), notification.getContent());
     }

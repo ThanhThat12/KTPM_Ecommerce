@@ -1,5 +1,6 @@
 package com.example.ecommerce.order;
 
+import com.example.ecommerce.common.event.OrderStatusChangedEvent;
 import com.example.ecommerce.common.exception.BusinessException;
 import com.example.ecommerce.common.exception.ErrorCode;
 import com.example.ecommerce.common.security.AuthenticatedUser;
@@ -43,6 +44,7 @@ class OrderPaymentSettlementTest {
     private OrderRepository orderRepository;
     private PaymentService paymentService;
     private OrderService orderService;
+    private ApplicationEventPublisher eventPublisher;
 
     @BeforeEach
     void setUp() {
@@ -52,7 +54,8 @@ class OrderPaymentSettlementTest {
         OrderStateResolver resolver = new OrderStateResolver(List.of(
                 new PendingOrderState(), new PaidOrderState(), new ShippingOrderState(),
                 new DeliveredOrderState(), new CancelledOrderState()));
-        orderService = new OrderService(orderRepository, resolver, paymentService, mock(ApplicationEventPublisher.class));
+        eventPublisher = mock(ApplicationEventPublisher.class);
+        orderService = new OrderService(orderRepository, resolver, paymentService, eventPublisher);
     }
 
     @Test
@@ -70,11 +73,25 @@ class OrderPaymentSettlementTest {
     void cancellingRefundsThenSaves() {
         Order order = givenOrder(OrderStatus.PAID);
 
-        orderService.cancelOrder("o1", "changed my mind", OWNER);
+        orderService.cancelOrder("o1", "x".repeat(500), OWNER);
 
         InOrder inOrder = inOrder(paymentService, orderRepository);
         inOrder.verify(paymentService).refundByOrderId("o1");
         inOrder.verify(orderRepository).save(order);
+    }
+
+    @Test
+    void oversizedCancellationReasonLeavesOrderAndPaymentUntouched() {
+        Order order = givenOrder(OrderStatus.PAID);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> orderService.cancelOrder("o1", "x".repeat(501), OWNER));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, ex.getErrorCode());
+        assertEquals(OrderStatus.PAID, order.getStatus());
+        verify(paymentService, never()).refundByOrderId(any());
+        verify(orderRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test
@@ -151,6 +168,32 @@ class OrderPaymentSettlementTest {
                 assertThrows(BusinessException.class, () -> orderService.getByUserId("u1", OTHER)).getErrorCode());
         assertEquals("o1", orderService.getById("o1", OWNER).id());
         assertEquals("o1", orderService.getById("o1", ADMIN).id());
+    }
+
+    // ---- status-changed event (notification) ----
+
+    @Test
+    void shipDeliverAndPayAnnounceTheNewStatusAfterSaving() {
+        givenOrder(OrderStatus.PAID);
+        orderService.shipOrder("o1");
+
+        InOrder inOrder = inOrder(orderRepository, eventPublisher);
+        inOrder.verify(orderRepository).save(any());
+        inOrder.verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.<Object>argThat(e ->
+                e instanceof OrderStatusChangedEvent ev && ev.newStatus().equals("SHIPPING") && ev.userId().equals("u1")));
+
+        orderService.deliverOrder("o1");
+        verify(eventPublisher).publishEvent(org.mockito.ArgumentMatchers.<Object>argThat(e ->
+                e instanceof OrderStatusChangedEvent ev && ev.newStatus().equals("DELIVERED")));
+    }
+
+    @Test
+    void failedStepAnnouncesNothing() {
+        givenOrder(OrderStatus.SHIPPING);
+        when(paymentService.markCollected("o1")).thenThrow(new BusinessException(ErrorCode.INVALID_PAYMENT_STATE));
+
+        assertThrows(BusinessException.class, () -> orderService.deliverOrder("o1"));
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     private Order givenOrder(OrderStatus status) {

@@ -12,7 +12,6 @@ import java.util.List;
 public record OrderPlacedEvent(
         String orderId,
         String userId,
-        String userEmail,
         BigDecimal totalAmount,
         List<OrderItemSnapshot> items,
         Instant occurredAt
