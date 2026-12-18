@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * processPayment, assertOrderCanBePaid, markCollected and refundByOrderId are called only by the order module
@@ -110,6 +112,16 @@ public class PaymentService {
             }
         }
         return PaymentResponse.from(paymentRepository.save(payment));
+    }
+
+    /**
+     * Orders whose money has actually come in: prepaid charged successfully, or COD cash collected on delivery.
+     * Refunded, failed, cancelled and still-pending payments are left out. Used by analytics.
+     */
+    public Set<String> completedOrderIds() {
+        return paymentRepository.findByStatus(PaymentStatus.COMPLETED).stream()
+                .map(Payment::getOrderId)
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     public PaymentResponse getByOrderId(String orderId, AuthenticatedUser currentUser) {

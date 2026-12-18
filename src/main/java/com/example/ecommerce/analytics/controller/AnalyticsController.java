@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+/** ADMIN only (SecurityConfig: /api/analytics/**). */
 @RestController
 @RequestMapping("/api/analytics")
 @RequiredArgsConstructor
