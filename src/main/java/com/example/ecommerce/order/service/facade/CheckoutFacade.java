@@ -111,7 +111,6 @@ public class CheckoutFacade {
         eventPublisher.publishEvent(new OrderPlacedEvent(
                 order.getId(),
                 user.getId(),
-                user.getEmail(),
                 order.getTotalAmount(),
                 snapshots,
                 Instant.now()

@@ -73,11 +73,25 @@ class OrderPaymentSettlementTest {
     void cancellingRefundsThenSaves() {
         Order order = givenOrder(OrderStatus.PAID);
 
-        orderService.cancelOrder("o1", "changed my mind", OWNER);
+        orderService.cancelOrder("o1", "x".repeat(500), OWNER);
 
         InOrder inOrder = inOrder(paymentService, orderRepository);
         inOrder.verify(paymentService).refundByOrderId("o1");
         inOrder.verify(orderRepository).save(order);
+    }
+
+    @Test
+    void oversizedCancellationReasonLeavesOrderAndPaymentUntouched() {
+        Order order = givenOrder(OrderStatus.PAID);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> orderService.cancelOrder("o1", "x".repeat(501), OWNER));
+
+        assertEquals(ErrorCode.INVALID_REQUEST, ex.getErrorCode());
+        assertEquals(OrderStatus.PAID, order.getStatus());
+        verify(paymentService, never()).refundByOrderId(any());
+        verify(orderRepository, never()).save(any());
+        verify(eventPublisher, never()).publishEvent(any(Object.class));
     }
 
     @Test

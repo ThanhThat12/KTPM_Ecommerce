@@ -40,7 +40,7 @@ public class OrderNotificationListener {
         switch (event.newStatus()) {
             // For COD, "pay" is the customer confirming the order: the cash is collected on delivery.
             case "PAID" -> {
-                title = cod ? "Order Confirmed #" : "Order Paid #";
+                title = cod ? "COD Order Confirmed #" : "Order Paid #";
                 content = cod
                         ? "Your cash-on-delivery order is confirmed. Please pay when it arrives."
                         : "We have received your payment.";

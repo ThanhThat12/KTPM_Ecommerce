@@ -22,6 +22,8 @@ import java.util.List;
 @RequiredArgsConstructor
 public class OrderService {
 
+    private static final int MAX_CANCELLATION_REASON_LENGTH = 500;
+
     private final OrderRepository orderRepository;
     private final OrderStateResolver stateResolver;
     private final PaymentService paymentService;
@@ -88,6 +90,10 @@ public class OrderService {
         Order order = getEntityById(orderId);
         requireOwnerOrAdmin(order, currentUser);
         String effectiveReason = (reason == null || reason.isBlank()) ? "Cancelled by user" : reason.trim();
+        if (effectiveReason.length() > MAX_CANCELLATION_REASON_LENGTH) {
+            throw new BusinessException(ErrorCode.INVALID_REQUEST,
+                    "Cancellation reason must be at most " + MAX_CANCELLATION_REASON_LENGTH + " characters");
+        }
 
         stateResolver.resolve(order.getStatus()).cancel(order, effectiveReason);
         // Refund before saving: if the gateway rejects the refund, the order keeps its old status.
@@ -116,7 +122,7 @@ public class OrderService {
     private OrderResponse saveAndAnnounce(Order order) {
         Order saved = orderRepository.save(order);
         eventPublisher.publishEvent(new OrderStatusChangedEvent(
-                saved.getId(), saved.getUserId(), saved.getUserEmail(), saved.getStatus().name(),
+                saved.getId(), saved.getUserId(), saved.getStatus().name(),
                 saved.getPaymentMethod() != null ? saved.getPaymentMethod().name() : null, Instant.now()));
         return OrderResponse.from(saved);
     }

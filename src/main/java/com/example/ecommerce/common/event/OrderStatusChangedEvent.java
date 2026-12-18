@@ -11,7 +11,6 @@ import java.time.Instant;
 public record OrderStatusChangedEvent(
         String orderId,
         String userId,
-        String userEmail,
         String newStatus,
         String paymentMethod,
         Instant occurredAt
